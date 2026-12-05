@@ -1,12 +1,12 @@
 # fft-zig
 
-高性能 Zig FFT（快速傅里叶变换）实现，支持 SIMD 优化。
+Zig FFT（快速傅里叶变换）实现，编译期泛型 `f32`/`f64`，支持实数输入、原地复数变换和任意长度。
 
 ## 特性
 
 - **泛型浮点类型**：支持 `f32` 和 `f64`，通过 `comptime T: type` 参数指定
-- **SIMD 优化**：Radix-2 和 Radix-4 均支持 SIMD 向量化
-- **多种算法**：Radix-2、Radix-4、混合基（Bluestein）、并行处理
+- **Twiddle 表**：Radix-4 按级预计算，避免每个蝶形调用三角函数
+- **多种算法**：Radix-2、Radix-4、实数打包 FFT、Bluestein 任意长度
 - **向后兼容**：提供 `fft_f64` 等别名，旧代码无需修改
 
 ## 快速开始
@@ -100,9 +100,9 @@ try fft.fftInPlace_f64(allocator, data);
 ## 当前状态 / Current Status
 
 - ✅ **CI 测试通过** - All tests passing on Zig 0.16 and 0.17
-- ✅ **FFT 精度正确** - FFT accuracy verified with comprehensive tests (46/46 tests passing)
-- ✅ **支持大数据** - Supports large data FFT (up to 5M samples tested)
-- ✅ **性能优化** - Radix-4 is 60-64% faster than Radix-2
+- ✅ **FFT 精度正确** - FFT accuracy verified with comprehensive tests (100/100 tests passing)
+- ✅ **支持大数据** - 大尺寸、实数/复数、任意长度路径均有测试覆盖
+- ✅ **性能优化** - ReleaseFast 下 Radix-4 比 Radix-2 快约 1.5–1.8×
 - ✅ **全面测试** - Validation, performance, and edge case tests included
 
 ## 快速开始 / Quick Start
@@ -209,13 +209,12 @@ O f64 64      83080    2.162s         26.025us ± 7.223us    (21.794us ... 395.7
 
 ## 功能特性 / Features
 
-- ✅ Radix-2 FFT (SIMD 优化)
-- ✅ Radix-4 FFT (SIMD 优化, 比 Radix-2 快 60-64%)
-- ✅ Mixed-radix FFT (Bluestein 算法, 支持任意大小)
-- ✅ 并行处理大数据 / Parallel processing for large datasets
+- ✅ Radix-2 FFT
+- ✅ Radix-4 FFT（ReleaseFast 下比 Radix-2 快约 1.5–1.8×）
+- ✅ Bluestein FFT（支持任意长度）
 - ✅ 实数到复数 FFT / Real-to-complex FFT
 - ✅ 逆 FFT / Inverse FFT
-- ✅ 全面测试套件 / Comprehensive test suite (46 tests)
+- ✅ 全面测试套件 / Comprehensive test suite (100 tests)
 
 ## 测试覆盖 / Test Coverage
 
@@ -231,7 +230,7 @@ O f64 64      83080    2.162s         26.025us ± 7.223us    (21.794us ... 395.7
 
 ### 性能测试 / Performance Tests
 
-- Various sizes (64 to 5M samples)
+- Various sizes (64 to 262144 samples)
 - Radix-2 vs Radix-4 comparison
 - Large data handling
 - Memory allocation patterns

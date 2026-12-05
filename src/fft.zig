@@ -1,13 +1,11 @@
-//! High-performance FFT (Fast Fourier Transform) implementation
-//! Optimized for performance with SIMD vectorization and parallel processing
+//! Generic FFT (Fast Fourier Transform) implementation in Zig.
 //!
-//! This module provides a comprehensive FFT implementation targeting GSL-level performance
 //! Features:
-//! - SIMD-optimized radix-2, radix-4, and mixed-radix algorithms
-//! - Compile-time optimized twiddle factor tables
-//! - Parallel processing for large datasets
-//! - Automatic algorithm selection based on input size
-//! - Support for both power-of-2 and arbitrary-length transforms
+//! - f32/f64 via `comptime T`
+//! - Radix-2 and radix-4 complex transforms with per-stage twiddle tables
+//! - Real-input transforms using an N/2-point complex FFT
+//! - Arbitrary lengths via Bluestein (small sizes fall back to a direct DFT)
+//! - In-place complex transform and matching inverse
 
 const std = @import("std");
 const math = std.math;
@@ -45,19 +43,8 @@ pub fn fft(comptime T: type, allocator: std.mem.Allocator, input: []const T, out
     const half = n / 2;
     const spec_len = half + 1;
 
-    // fftR2C 只写前 spec_len 个复数；临时缓冲区按实际长度分配。
-    const tmp_out = try allocator.alloc(T, 2 * spec_len);
-    defer allocator.free(tmp_out);
-
-    const tmp_mag = try allocator.alloc(T, spec_len);
-    defer allocator.free(tmp_mag);
-
-    try fft_r2c.fftR2C(T, allocator, input, tmp_out, tmp_mag);
-
-    output[0] = std.math.Complex(T){ .re = tmp_out[0], .im = @as(T, 0.0) };
-    for (1..spec_len) |k| {
-        output[k] = std.math.Complex(T){ .re = tmp_out[2 * k], .im = tmp_out[2 * k + 1] };
-    }
+    // 偶数长度时 fftR2CComplex 内部用 N/2 点复数 FFT；结果直接写进 output 的下半谱。
+    try fft_r2c.fftR2CComplex(T, allocator, input, output[0..spec_len], null);
 
     // Nyquist 是实数；避免复数舍入误差泄漏到虚部。
     if (n % 2 == 0) output[half].im = @as(T, 0.0);

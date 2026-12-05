@@ -101,21 +101,23 @@ f32 每个复数 8 字节，f64 16 字节；f32 通常更快，大尺寸 Blueste
 
 ### P1 — 0.3.0：性能
 
-- [ ] **P1-1 去掉 Radix-4 蝶形里的三角函数**。预计算 N/2 或 1/4 波表，按索引取值；重写后 1024 点 f64 目标 < 15 µs。
-- [ ] **P1-2 删掉 n≤256 的朴素 DFT 捷径**。2 的幂直接走 FFT；`fft()` 目标 64 点 < 2 µs、256 点 < 10 µs。
-- [ ] **P1-3 真混合基**。支持 3/5 因子，避免 1000、1200 这类长度落到 O(n²) 或 Bluestein；给出与 Bluestein 的切换点。
-- [ ] **P1-4 Plan/scratch API**。缓存 twiddle、bit-reversal、Bluestein 核；一次变换不再做 3–4 次分配。
-- [ ] **P1-5 实数输入专用路径**。N 个实数打包成 N/2 复数做一次半长 FFT，再解缠；不再计算随后丢弃的 magnitude。
-- [ ] **P1-6 SIMD 与并行要有实测依据**。要么用 SoA/`@Vector(4)` 真正向量化并在基准里体现，要么删掉 README 的 “SIMD/并行” 表述，并把 `fftParallelSIMD` 改名。
-- [ ] **P1-7（可选）小尺寸 comptime 特化**。64/128/256/512/1024 的常量 twiddle + 展开蝶形；音频场景收益最大。
+- [x] **P1-1 Radix-4 去蝶形三角函数**。每个 stage 预计算 W_stage^j 并复用；1024 点 f64 从约 31 µs 降到 12.3 µs，4096/16384 约 56/320 µs。ReleaseFast 下 Radix-4 比 Radix-2 快约 1.5–1.8×。
+- [x] **P1-2 删除小尺寸 DFT 捷径**。`fft()` 64/256 点从 29/342 µs 降到 0.5/2.1 µs；1024 点约 10.5 µs（略高于 <10 µs 目标）。
+- [ ] **P1-3（部分完成）任意长度策略**。DFT 阈值从 1024 降到 32，1000 点从 1.79 ms 降到 0.16 ms；真正的 3/5 因子混合基尚未实现，1000/1200 仍走 Bluestein。
+- [ ] **P1-4（未完成）Plan/scratch API**。尝试过共享 N/2 twiddle 表的 Plan，4096/16384 点与 Bluestein 路径出现 5–75% 回退，已回退；留待 0.3.x 用 per-stage 缓存重新设计。
+- [x] **P1-5 实数输入打包**。N/2 点复数 FFT + O(N) 解缠；`fftR2C` 1024/4096/16384 从 31/189/837 µs 降到 10.5/51/308 µs，`fft()` 不再计算被丢弃的 magnitude。
+- [x] **P1-6 去掉虚假 SIMD/并行表述**。README 与模块注释不再声称 SIMD/并行；`fftParallelSIMD`/`fftHugeDataParallel` 改名为 `fftPow2Auto`/`fftLargeAuto`，`fftRadix*SIMD` 改为 `fftRadix*Unrolled`/`fftRadix4InPlace`。
+- [ ] **P1-7（可选，未做）小尺寸 comptime 特化**。64/128/256/512/1024 的常量 twiddle + 展开蝶形。
+
+验收：100/100 通过（Zig 0.16.0 与 0.17.1，Debug 与 ReleaseFast）。主路径目标除 `fft()` 1024 点 10.5 µs（目标 <10）外均达到；P1-3 只完成了任意长度回退优化，P1-4/P1-7 留待后续。
 
 ### P2 — 0.4.0：基准、测试、文档
 
 - [ ] **P2-1 重写基准**。每个 benchmark 用独立上下文（不要共享全局 `size`）；数据在计时区外生成；对输出用 `doNotOptimizeAway`；warmup + 中位数；报告 ns/op、MSamples/s、Mflop/s；修正 ns→s 的 `/1e9` 和吞吐量单位。
 - [ ] **P2-2 性能测试与单元测试分离**。`zig build test` 只做正确性；计时循环移到独立的 step。（重复的两个 test step 已在 P0 合并为一个。）
 - [ ] **P2-3 CI**。`zig fmt --check` 改为阻断；构建 examples；加 ReleaseFast 测试；Zig 版本矩阵固定到已发布版本；基准可做 smoke；排查 `zig build test` 成功时仍打印 `failed command ... --listen=-` 的噪音。
-- [ ] **P2-4 文档对齐**。删除或修正 README 中未经验证的表述（“46/46”、“5M”、“Radix-4 快 60-64%”、“SIMD/并行”、“GSL-level”）；修正安装 URL/哈希和缺失的 `TEST_REPORT.md`；迁移链接已指向本文件。
-- [ ] **P2-5 死代码**。`twiddle.zig` 的表、`types.zig` 的 Vector、`normalize`/`calcMagnitude`/`checkFftInput`、`computeHugeR2C` 要么接入，要么删除。
+- [ ] **P2-4 文档对齐**。修正安装 URL/哈希、缺失的 `TEST_REPORT.md`、未接入构建的 examples、过时的 bench 输出示例；README 里的 “46/46”“5M”“Radix-4 快 60-64%”“SIMD/并行” 已在本轮清理。
+- [ ] **P2-5 死代码**。`twiddle.zig` 的表、`types.zig` 的 Vector、`normalize`/`calcMagnitude`/`checkFftInput` 要么接入，要么删除。
 - [ ] **P2-6 基准记录**。用重写后的 bench 重新生成 `BenchLog.txt`，并在 README 标注机器与优化模式。
 
 ### P3 — 之后
@@ -125,18 +127,26 @@ f32 每个复数 8 字节，f64 16 字节；f32 通常更快，大尺寸 Blueste
 - [ ] 发布到 Zig 包索引，补 CHANGELOG 与示例构建步骤。
 - [ ] 评估 C ABI 导出（只读接口，不承诺跨版本稳定）。
 
-## 性能基线（0.1.3）
+## 性能基线（0.2.0 → 0.3.0）
 
-当前数据来自本机单独探针（Zig 0.17.1，ReleaseFast，macOS），只用于判断趋势；重写基准后替换。
+同一台机器、同一个 `std.heap.smp_allocator` 的独立探针（Zig 0.17.1，ReleaseFast，macOS；单次运行均值）。这不是严谨基准，zbench 重写仍在 P2。单位 µs。
 
-| 项 | 当前 | 0.3.0 目标 |
-|---|---|---|
-| `fft()` 64 点 f64 | 36 µs | < 2 µs |
-| `fft()` 256 点 f64 | 342 µs | < 10 µs |
-| `fft()` 1024 点 f64 | 58 µs | < 10 µs |
-| Radix-4 1024 点 f64 | 33.5 µs | < 15 µs |
-| f32 Bluestein 65537 点泄漏/N | 5.1e-4（0.1.3） | < 1e-5（0.2.0 已达成） |
-| IFFT n=1000 | `error.InvalidSize`（0.1.3） | 正常往返（0.2.0 已达成） |
+| 项 | 0.2.0 | 0.3.0 | 目标 |
+|---|---|---|---|
+| `fft()` 64 点 f64 | 29.4 | 0.53 | < 2 ✓ |
+| `fft()` 256 点 f64 | 342.5 | 2.12 | < 10 ✓ |
+| `fft()` 1024 点 f64 | 31.2 | 10.46 | < 10（接近） |
+| `fft()` 4096 点 f64 | 202.7 | 53.65 | — |
+| `fftInPlace` 1024 点 f64 | 30.1 | 11.95 | < 15 ✓ |
+| `fftInPlace` 4096 点 f64 | 159.2 | 56.90 | — |
+| `fftInPlace` 16384 点 f64 | 742.8 | 317.33 | — |
+| `fftInPlace` 65536 点 f64 | 3502.6 | 1499.17 | — |
+| `fftInPlace` 1000 点 f64 | 1785.6 | 163.89 | — |
+| `fftInPlace` 1200 点 f64 | 573.0 | 294.93 | — |
+| `fftR2C` 1024 点 f64 | 31.2 | 10.54 | — |
+| `fftR2C` 4096 点 f64 | 189.0 | 51.43 | — |
+| `fftR2C` 16384 点 f64 | 837.4 | 308.00 | — |
+| Radix-4 vs Radix-2（1024） | 31.1 / 20.0（0.64×） | 12.3 / 19.6（1.60×） | R4 更快 ✓ |
 
 ## 工具链
 

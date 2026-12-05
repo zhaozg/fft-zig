@@ -1,4 +1,4 @@
-//! Radix-2 FFT 及其 SIMD 优化
+//! Radix-2 FFT（4 路标量展开版）
 
 const std = @import("std");
 const math = std.math;
@@ -40,7 +40,7 @@ pub fn fftRadix2(comptime T: type, data: []std.math.Complex(T)) error{ InvalidSi
     // Forward FFT does NOT normalize - only IFFT should normalize
 }
 
-pub fn fftRadix2SIMD(comptime T: type, data: []std.math.Complex(T)) error{ InvalidSize, OutOfMemory }!void {
+pub fn fftRadix2Unrolled(comptime T: type, data: []std.math.Complex(T)) error{ InvalidSize, OutOfMemory }!void {
     const n = data.len;
     if (n <= 1) return;
     if (!isPowerOfTwo(n)) return error.InvalidSize;

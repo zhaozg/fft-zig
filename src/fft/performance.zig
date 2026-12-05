@@ -85,12 +85,12 @@ fn testRadixCompareGeneric(comptime T: type) !void {
         }
 
         var start_time = std.Io.Clock.now(clock, io).toNanoseconds();
-        try fft_radix2.fftRadix2SIMD(T, data2);
+        try fft_radix2.fftRadix2Unrolled(T, data2);
         var end_time = std.Io.Clock.now(clock, io).toNanoseconds();
         const time2_ns = end_time - start_time;
 
         start_time = std.Io.Clock.now(clock, io).toNanoseconds();
-        try fft_radix4.fftRadix4SIMD(T, data4);
+        try fft_radix4.fftRadix4InPlace(T, allocator, data4);
         end_time = std.Io.Clock.now(clock, io).toNanoseconds();
         const time4_ns = end_time - start_time;
 

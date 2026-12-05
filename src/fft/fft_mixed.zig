@@ -14,7 +14,8 @@ pub fn fftMixedRadix(comptime T: type, allocator: std.mem.Allocator, data: []Com
     if (isPowerOfTwo(n)) {
         return fft_radix2.fftRadix2(T, data);
     }
-    if (n < 1024) {
+    // 小尺寸直接 DFT；再大一点 Bluestein 就比 O(n^2) 更划算（实测切换点约 32）。
+    if (n <= 32) {
         try optimizedDFTInPlace(T, allocator, data);
     } else {
         try fftBluestein(T, allocator, data);
@@ -184,9 +185,8 @@ test "Mixed radix and DFT correctness f64" {
 }
 
 /// Bluestein 路径（n >= 1024）与直接 DFT 的完整频谱对比。
-fn testBluesteinSpectrumGeneric(comptime T: type) !void {
+fn testBluesteinSpectrumGeneric(comptime T: type, n: usize) !void {
     const allocator = std.testing.allocator;
-    const n: usize = 1200;
     const tolerance: T = if (T == f32) @as(T, 1e-3) else @as(T, 1e-9);
 
     const fft_data = try allocator.alloc(Complex(T), n);
@@ -213,16 +213,19 @@ fn testBluesteinSpectrumGeneric(comptime T: type) !void {
             re += @as(f64, reference[j].re) * c - @as(f64, reference[j].im) * s;
             im += @as(f64, reference[j].re) * s + @as(f64, reference[j].im) * c;
         }
-        try expectApproxEqAbs(re, @as(f64, fft_data[k].re), @as(f64, tolerance) * n);
-        try expectApproxEqAbs(im, @as(f64, fft_data[k].im), @as(f64, tolerance) * n);
+        try expectApproxEqAbs(re, @as(f64, fft_data[k].re), @as(f64, tolerance) * @as(f64, @floatFromInt(n)));
+        try expectApproxEqAbs(im, @as(f64, fft_data[k].im), @as(f64, tolerance) * @as(f64, @floatFromInt(n)));
     }
 }
 
 test "Bluestein full spectrum f32" {
-    try testBluesteinSpectrumGeneric(f32);
+    try testBluesteinSpectrumGeneric(f32, 100);
+    try testBluesteinSpectrumGeneric(f32, 1200);
 }
 test "Bluestein full spectrum f64" {
-    try testBluesteinSpectrumGeneric(f64);
+    try testBluesteinSpectrumGeneric(f64, 33);
+    try testBluesteinSpectrumGeneric(f64, 100);
+    try testBluesteinSpectrumGeneric(f64, 1200);
 }
 
 /// 大素数长度上，f32 Bluestein 的相位精度回归。

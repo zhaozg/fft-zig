@@ -9,11 +9,10 @@ pub fn fftInPlaceBase(comptime T: type, allocator: std.mem.Allocator, data: []st
     const n = data.len;
     if (n <= 1) return;
     if (fft_utils.isPowerOfFour(n)) {
-        try fft_radix4.fftRadix4SIMD(T, data);
+        try fft_radix4.fftRadix4InPlace(T, allocator, data);
     } else if (fft_utils.isPowerOfTwo(n)) {
-        try fft_radix2.fftRadix2SIMD(T, data);
+        try fft_radix2.fftRadix2Unrolled(T, data);
     } else {
         return error.InvalidSize;
     }
-    _ = allocator; // 保持接口一致
 }
