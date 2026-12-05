@@ -1,11 +1,11 @@
 # ROADMAP
 
-fft-zig 0.4.0 已发布。本文只保留当前状态、已知限制和后续任务；版本细节见
+fft-zig 0.5.0 已发布。本文只保留当前状态、已知限制和后续任务；版本细节见
 [CHANGELOG.md](CHANGELOG.md)，性能原始数据见 [BenchLog.txt](BenchLog.txt)。
 
 ## 当前状态
 
-- 版本 `0.4.0`，tag 已推送；Zig 0.16.0 / 0.17.1，115 个正确性测试。
+- 版本 `0.5.0`，tag 已推送；Zig 0.16.0 / 0.17.1，124 个正确性测试。
 - 1D：实数 `fft`、复数 `fftInPlace`、`fftR2C`、`ifftInPlace`、参考 `dft`。
 - 任意长度：2/3/5/7 混合基；没有小因子时回退 Bluestein。
 - `Plan`：覆盖 4^k、2·4^k、Bluestein 和混合基；前两者的 transform 零分配。
@@ -32,8 +32,8 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 - `Plan` 已覆盖 4^k、2·4^k、Bluestein 和混合基；混合基只缓存 scratch，递归中的大素数回退仍可能分配。
 - 没有真正的 SIMD 内核，也没有线程池；README 不再对此做承诺。
 - `fft()` 要求输入输出等长，不支持自动补零；补零由调用方构造输入。
-- 2D 只支持复数输入；实数 2D 需要调用方自行打包。
-- STFT 只处理完整窗口，不做 padding/centering；ISTFT 的边界依赖窗覆盖。
+- 2D 提供复数 `fft2d` 与实数 `rfft2d`/`irfft2d`；实数版输出 `rows×(cols/2+1)` 紧凑谱。
+- STFT 默认只处理完整窗口；`center` 选项会补零并在 ISTFT 裁掉。ISTFT 边界仍依赖窗覆盖。
 - 没有 C ABI；`TwiddleFactorTable` 在 0.3.4 移除。
 - 基准数据来自单台 macOS 机器，不能直接外推到其他 CPU/编译器。
 - Zig 0.16/0.17 的 `std.Io` / `std.process.Init` 仍在变化，升级时需同时跑两版本测试。
@@ -53,6 +53,7 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 | 0.3.7 | 批量 FFT、CHANGELOG、0.3.7 tag |
 | 0.3.8 | 跨平台 CI、属性/分配失败测试、API 文档 |
 | 0.4.0 | FFTW 基线、Bluestein/混合基 Plan、SIMD/线程评估 |
+| 0.5.0 | 实数 2D、批量实数、centered STFT、Blackman-Harris/Kaiser |
 
 ## 后续任务
 
@@ -61,7 +62,7 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 - [x] **跨平台 CI**：Ubuntu/macOS/Windows × 0.16.0/0.17.1；bench smoke 只在 Ubuntu/0.17。
 - [x] **属性测试**：随机长度覆盖 2^k、4^k、2·4^k、2/3/5/7 混合、素数；加 allocator 失败注入。
 - [x] **API 文档收敛**：`fft`、`fftR2C`、`fftInPlace`、`Plan`、`window` 的缓冲区长度、归一化、线程安全已写入 doc comment。
-- [x] **发布检查**：0.4.0 更新 CHANGELOG、BenchLog、tag；安装 URL 指向最新 tag。
+- [x] **发布检查**：0.5.0 更新 CHANGELOG、BenchLog、tag；安装 URL 指向最新 tag。
 - [x] **CI 稳定性**：zbench 固定 0.14.1；BenchLog 记录 CPU/优化模式；bench 只做 smoke。
 
 验收：三平台两版本 Debug/ReleaseFast 全绿（2026-12 首跑已确认）；examples 构建；fmt 干净。
@@ -72,21 +73,28 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 
 - [x] **外部对比**：FFTW 3.3.10 单线程对比已写入 [PERFORMANCE.md](PERFORMANCE.md)：2 的幂慢 1.6–2.7×，非 2 幂慢 9–10×。
 - [x] **Plan 覆盖任意长度**：Bluestein 缓存 chirp/`FFT(b)`（素数长度 1.8–2.3×）；混合基缓存输出 scratch（收益接近 1×）。
-- [x] **SIMD 可行性（评估完成，暂不合并）**：基线显示 2 的幂差 1.6–2.7×；SoA/`@Vector` 需要重构内核，留到 0.5.0 与混合基 codelet 一起做。
-- [x] **大 N 并行（评估完成，暂不合并）**：当前单线程 FFTW 基线已记录；线程池带来的 allocator/Plan 语义变化留到 0.5.0 再评估。
+- [x] **SIMD 可行性（评估完成，暂不合并）**：基线显示 2 的幂差 1.6–2.7×；SoA/`@Vector` 需要重构内核，留到 0.6.0 与混合基 codelet 一起做。
+- [x] **大 N 并行（评估完成，暂不合并）**：当前单线程 FFTW 基线已记录；线程池带来的 allocator/Plan 语义变化留到 0.6.0 再评估。
 - [x] **小尺寸 comptime 特化（评估完成：不实现）**。Plan 下 64/128/256 为 0.320/0.731/1.548 µs，已接近或超过 FFTW；一次性 `fftInPlace` 的差距主要来自每次建 twiddle，而 Plan 已消除。固定表只能省这部分，收益小、代码体积和维护成本高。
 
 验收：BenchLog 给出前后数据；无性能回退；105+ 测试全绿。
 
 ### 0.5.0 功能与 API（优先级 P2）
 
-- [ ] **实数 2D / 批量实数**：`rfft2d`、`fftBatchReal`；复用现有 r2c 打包。
-- [ ] **STFT 增强**：padding/centering、可选单边/双边、ISTFT 边界策略文档化。
-- [ ] **更多窗**：Blackman-Harris、Kaiser 等，保持生成函数一致。
-- [ ] **1.0 API 评审**：命名、错误集、缓冲区契约、`Plan` 生命周期、弃用策略。
+- [x] **实数 2D / 批量实数**：`rfft2d`/`irfft2d`、`fftBatchReal`/`ifftBatchReal`。
+- [x] **STFT 增强**：`center` 补零与 ISTFT 裁剪；单边/双边仍由调用方选择布局。
+- [x] **更多窗**：Blackman-Harris 与 Kaiser（`kaiserWindow`）。
+- [x] **API 评审（0.5.0 范围）**：新 API 统一错误集/缓冲区契约；1.0 再做冻结与弃用策略。
 - [ ] **发布到 Zig 包索引**：需要发布者账号；代码侧准备好 tag、CHANGELOG、示例。
 
 验收：新 API 有 f32/f64 测试和文档；不破坏 0.3.x 公开 API，除非进入下一主版本。
+
+### 0.6.0 性能内核（优先级 P2）
+
+- [ ] 混合基 codelet：减少递归与组合开销，目标缩小非 2 幂的 9–10× 差距。
+- [ ] SoA + `@Vector` Radix-4：先做可对比的内核，再决定是否替换现有 AoS。
+- [ ] 大 N 线程池：注意 allocator/Plan 线程安全，先以 `ThreadPool` 外部并行验证。
+- [ ] 包索引与发布：补发布账号/密钥后提交。
 
 ### 1.0（优先级 P3）
 

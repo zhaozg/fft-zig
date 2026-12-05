@@ -2,6 +2,14 @@
 
 本文件记录 fft-zig 的发布版本。0.x 阶段允许破坏性变更。
 
+## 0.5.0
+
+- 新增实数二维 FFT `rfft2d` / `irfft2d`，输出紧凑的 `rows×(cols/2+1)` 谱。
+- 新增批量实数 FFT `fftBatchReal` / `ifftBatchReal`，每块 `n/2+1` 个 bin。
+- STFT/ISTFT 新增 `center` 选项（`stftWithOptions` / `istftWithOptions`）。
+- 窗函数新增 Blackman-Harris 与 Kaiser（`kaiserWindow`）。
+- 测试增至 124 个用例。
+
 ## 0.4.0
 
 - 建立 FFTW 3.3.10 单线程对比基线（见 PERFORMANCE.md）：2 的幂慢 1.6–2.7×，非 2 幂慢约 9–10×。

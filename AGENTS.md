@@ -6,7 +6,7 @@
 
 ## 项目是什么
 
-fft-zig 是一个纯 Zig 的 FFT 库，当前版本 **0.4.0**。编译期泛型 `f32`/`f64`，
+fft-zig 是一个纯 Zig 的 FFT 库，当前版本 **0.5.0**。编译期泛型 `f32`/`f64`，
 不依赖 C 库；仓库里的 `fft` 可执行文件是 GMT0005/NIST STS 频谱检验 CLI。
 
 公开能力：
@@ -14,9 +14,9 @@ fft-zig 是一个纯 Zig 的 FFT 库，当前版本 **0.4.0**。编译期泛型 
 - 1D：`fft`（实数）、`fftInPlace`（复数）、`fftR2C`、`ifftInPlace`、`dft`。
 - 任意长度：2/3/5/7 混合基；无小因子回退 Bluestein。
 - `Plan`：4^k、2·4^k、Bluestein、混合基的重复变换。
-- 2D：`fft2d` / `ifft2d`。
-- 批量：`fftBatch` / `ifftBatch`。
-- 信号：`stft` / `istft`、`fftShift`、窗函数。
+- 2D：`fft2d` / `ifft2d`（复数）、`rfft2d` / `irfft2d`（实数紧凑谱）。
+- 批量：`fftBatch` / `ifftBatch`、`fftBatchReal` / `ifftBatchReal`。
+- 信号：`stft` / `istft`（可选 centering）、`fftShift`、Blackman-Harris/Kaiser 窗。
 - 基准：zbench；FFTW 对比见 [PERFORMANCE.md](PERFORMANCE.md)。
 
 ## 工具链

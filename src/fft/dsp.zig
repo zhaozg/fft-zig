@@ -12,7 +12,7 @@ const Complex = std.math.Complex;
 pub const Error = error{ InvalidSize, BufferSizeMismatch, OutOfMemory };
 
 /// 对称窗（分母 n-1，与 NumPy/MATLAB 默认一致）。
-pub const Window = enum { rectangular, hann, hamming, blackman };
+pub const Window = enum { rectangular, hann, hamming, blackman, blackman_harris };
 
 /// 填充对称窗（分母 n-1，与 NumPy/MATLAB 默认一致）。n=1 时值为 1。
 pub fn window(comptime T: type, kind: Window, out: []T) void {
@@ -35,8 +35,39 @@ pub fn window(comptime T: type, kind: Window, out: []T) void {
             .hann => 0.5 - 0.5 * @cos(x),
             .hamming => 0.54 - 0.46 * @cos(x),
             .blackman => 0.42 - 0.5 * @cos(x) + 0.08 * @cos(2.0 * x),
+            .blackman_harris => 0.35875 - 0.48829 * @cos(x) + 0.14128 * @cos(2.0 * x) - 0.01168 * @cos(3.0 * x),
         };
         out[i] = @floatCast(value);
+    }
+}
+
+fn besselI0(x: f64) f64 {
+    const y = x * x / 4.0;
+    var sum: f64 = 1.0;
+    var term: f64 = 1.0;
+    var k: usize = 1;
+    while (k < 64) : (k += 1) {
+        term *= y / (@as(f64, @floatFromInt(k)) * @as(f64, @floatFromInt(k)));
+        sum += term;
+        if (term < sum * 1e-16) break;
+    }
+    return sum;
+}
+
+/// Kaiser 窗（对称，beta 常用 8.6）。
+pub fn kaiserWindow(comptime T: type, out: []T, beta: f64) void {
+    const n = out.len;
+    if (n == 0) return;
+    if (n == 1) {
+        out[0] = @as(T, 1.0);
+        return;
+    }
+    const denom: f64 = @floatFromInt(n - 1);
+    const denom_beta = besselI0(beta);
+    for (0..n) |i| {
+        const z = 2.0 * @as(f64, @floatFromInt(i)) / denom - 1.0;
+        const arg = beta * @sqrt(@max(0.0, 1.0 - z * z));
+        out[i] = @floatCast(besselI0(arg) / denom_beta);
     }
 }
 
@@ -90,6 +121,86 @@ pub fn ifftShift2d(comptime T: type, allocator: std.mem.Allocator, data: []Compl
         rotateLeft(Complex(T), column, rows - rows / 2);
         for (0..rows) |r| data[r * cols + c] = column[r];
     }
+}
+
+/// 实数二维 FFT：输入 rows×cols，输出 rows×(cols/2+1) 的紧凑复数谱。
+pub fn rfft2d(
+    comptime T: type,
+    allocator: std.mem.Allocator,
+    input: []const T,
+    output: []Complex(T),
+    rows: usize,
+    cols: usize,
+) Error!void {
+    if (rows == 0 or cols == 0 or input.len != rows * cols) return error.InvalidSize;
+    const bins = cols / 2 + 1;
+    if (output.len != rows * bins) return error.BufferSizeMismatch;
+
+    for (0..rows) |r| {
+        try fft_r2c.fftR2CComplex(
+            T,
+            allocator,
+            input[r * cols .. (r + 1) * cols],
+            output[r * bins .. (r + 1) * bins],
+            null,
+        );
+    }
+
+    var plan = try fft_plan.Plan(T).init(allocator, rows);
+    defer plan.deinit();
+    const column = try allocator.alloc(Complex(T), rows);
+    defer allocator.free(column);
+    for (0..bins) |c| {
+        for (0..rows) |r| column[r] = output[r * bins + c];
+        try plan.transform(column);
+        for (0..rows) |r| output[r * bins + c] = column[r];
+    }
+}
+
+fn ifftColumns(
+    comptime T: type,
+    allocator: std.mem.Allocator,
+    data: []Complex(T),
+    rows: usize,
+    cols: usize,
+) Error!void {
+    var plan = try fft_plan.Plan(T).init(allocator, rows);
+    defer plan.deinit();
+    const column = try allocator.alloc(Complex(T), rows);
+    defer allocator.free(column);
+    const scale = @as(T, 1.0) / @as(T, @floatFromInt(rows));
+
+    for (0..cols) |c| {
+        for (0..rows) |r| column[r] = data[r * cols + c];
+        for (column) |*v| v.im = -v.im;
+        try plan.transform(column);
+        for (column) |*v| {
+            v.re *= scale;
+            v.im = -v.im * scale;
+        }
+        for (0..rows) |r| data[r * cols + c] = column[r];
+    }
+}
+
+/// 实数二维逆 FFT：input 为 rows×(cols/2+1) 紧凑谱，输出 rows×cols 实数。
+pub fn irfft2d(
+    comptime T: type,
+    allocator: std.mem.Allocator,
+    input: []const Complex(T),
+    output: []T,
+    rows: usize,
+    cols: usize,
+) Error!void {
+    if (rows == 0 or cols == 0 or output.len != rows * cols) return error.InvalidSize;
+    const bins = cols / 2 + 1;
+    if (input.len != rows * bins) return error.BufferSizeMismatch;
+
+    const work = try allocator.alloc(Complex(T), rows * bins);
+    defer allocator.free(work);
+    @memcpy(work, input);
+
+    try ifftColumns(T, allocator, work, rows, bins);
+    _ = try ifftBatchReal(T, allocator, work, output, cols);
 }
 
 /// 原地二维复数 FFT。data 按行优先排列，rows×cols。
@@ -163,7 +274,78 @@ pub fn ifftBatch(comptime T: type, allocator: std.mem.Allocator, data: []Complex
     return count;
 }
 
-/// 短时傅里叶变换：只处理完整窗口，不做补零。
+/// 批量实数 FFT：每个块输出 `n/2+1` 个复数 bin，按块连续排列。
+pub fn fftBatchReal(
+    comptime T: type,
+    allocator: std.mem.Allocator,
+    input: []const T,
+    output: []Complex(T),
+    n: usize,
+) Error!usize {
+    if (n == 0 or input.len % n != 0) return error.InvalidSize;
+    const blocks = input.len / n;
+    if (blocks == 0) return 0;
+    const bins = n / 2 + 1;
+    if (output.len < blocks * bins) return error.BufferSizeMismatch;
+
+    for (0..blocks) |i| {
+        try fft_r2c.fftR2CComplex(
+            T,
+            allocator,
+            input[i * n .. (i + 1) * n],
+            output[i * bins .. (i + 1) * bins],
+            null,
+        );
+    }
+    return blocks;
+}
+
+fn fillFrameFromRealBins(comptime T: type, src: []const Complex(T), frame: []Complex(T)) void {
+    const n = frame.len;
+    const bins = n / 2 + 1;
+    frame[0] = src[0];
+    for (1..bins) |k| frame[k] = src[k];
+    if (n % 2 == 0) {
+        frame[n / 2].im = @as(T, 0.0);
+        for (1..n / 2) |k| {
+            frame[n - k] = Complex(T){ .re = src[k].re, .im = -src[k].im };
+        }
+    } else {
+        for (1..bins) |k| {
+            frame[n - k] = Complex(T){ .re = src[k].re, .im = -src[k].im };
+        }
+    }
+}
+
+/// 批量逆实数 FFT：input 为每块 `n/2+1` 个 bin 的紧凑谱，输出实数块。
+pub fn ifftBatchReal(
+    comptime T: type,
+    allocator: std.mem.Allocator,
+    spec: []const Complex(T),
+    out: []T,
+    n: usize,
+) Error!usize {
+    if (n == 0) return error.InvalidSize;
+    const bins = n / 2 + 1;
+    if (spec.len == 0 or spec.len % bins != 0) return error.InvalidSize;
+    const blocks = spec.len / bins;
+    if (out.len < blocks * n) return error.BufferSizeMismatch;
+
+    const frame = try allocator.alloc(Complex(T), n);
+    defer allocator.free(frame);
+
+    for (0..blocks) |i| {
+        fillFrameFromRealBins(T, spec[i * bins .. (i + 1) * bins], frame);
+        try fft_ifft.ifftInPlace(T, allocator, frame);
+        for (0..n) |k| out[i * n + k] = frame[k].re;
+    }
+    return blocks;
+}
+
+pub const StftOptions = struct { center: bool = false };
+pub const IstftOptions = struct { center: bool = false };
+
+/// 短时傅里叶变换：只处理完整窗口，默认不做补零。
 ///
 /// `out` 按帧优先排列，每帧 `bins = n_fft/2+1` 个复数。返回帧数。
 pub fn stft(
@@ -175,10 +357,28 @@ pub fn stft(
     hop: usize,
     out: []Complex(T),
 ) Error!usize {
-    if (n_fft == 0 or hop == 0 or win.len != n_fft or input.len < n_fft) return error.InvalidSize;
+    return stftWithOptions(T, allocator, input, win, n_fft, hop, out, .{});
+}
+
+/// 可选中点补零的 STFT：center=true 时两侧各补 n_fft/2 个零。
+pub fn stftWithOptions(
+    comptime T: type,
+    allocator: std.mem.Allocator,
+    input: []const T,
+    win: []const T,
+    n_fft: usize,
+    hop: usize,
+    out: []Complex(T),
+    options: StftOptions,
+) Error!usize {
+    if (n_fft == 0 or hop == 0 or win.len != n_fft) return error.InvalidSize;
+
+    const pad = if (options.center) n_fft / 2 else 0;
+    const total = input.len + 2 * pad;
+    if (total < n_fft) return error.InvalidSize;
 
     const bins = n_fft / 2 + 1;
-    const frames = 1 + (input.len - n_fft) / hop;
+    const frames = 1 + (total - n_fft) / hop;
     if (out.len < frames * bins) return error.BufferSizeMismatch;
 
     const frame = try allocator.alloc(T, n_fft);
@@ -186,7 +386,16 @@ pub fn stft(
 
     for (0..frames) |f| {
         const start = f * hop;
-        for (0..n_fft) |i| frame[i] = input[start + i] * win[i];
+        for (0..n_fft) |i| {
+            const pos = start + i;
+            const sample: T = if (pos < pad)
+                0.0
+            else blk: {
+                const idx = pos - pad;
+                break :blk if (idx < input.len) input[idx] else 0.0;
+            };
+            frame[i] = sample * win[i];
+        }
         try fft_r2c.fftR2CComplex(T, allocator, frame, out[f * bins .. (f + 1) * bins], null);
     }
     return frames;
@@ -202,16 +411,36 @@ pub fn istft(
     hop: usize,
     out: []T,
 ) Error!usize {
+    return istftWithOptions(T, allocator, spec, win, n_fft, hop, out, .{});
+}
+
+/// 可选裁掉中点补零的 ISTFT；center=true 时返回裁掉两侧 n_fft/2 后的样本数。
+pub fn istftWithOptions(
+    comptime T: type,
+    allocator: std.mem.Allocator,
+    spec: []const Complex(T),
+    win: []const T,
+    n_fft: usize,
+    hop: usize,
+    out: []T,
+    options: IstftOptions,
+) Error!usize {
     if (n_fft == 0 or hop == 0 or win.len != n_fft) return error.InvalidSize;
     const bins = n_fft / 2 + 1;
     if (spec.len == 0 or spec.len % bins != 0) return error.InvalidSize;
 
     const frames = spec.len / bins;
-    const out_len = (frames - 1) * hop + n_fft;
+    const padded_len = (frames - 1) * hop + n_fft;
+    const pad = if (options.center) n_fft / 2 else 0;
+    if (padded_len < 2 * pad) return error.InvalidSize;
+    const out_len = padded_len - 2 * pad;
     if (out.len < out_len) return error.BufferSizeMismatch;
 
-    @memset(out[0..out_len], @as(T, 0.0));
-    const denom = try allocator.alloc(T, out_len);
+    const padded = try allocator.alloc(T, padded_len);
+    defer allocator.free(padded);
+    @memset(padded, @as(T, 0.0));
+
+    const denom = try allocator.alloc(T, padded_len);
     defer allocator.free(denom);
     @memset(denom, @as(T, 0.0));
 
@@ -219,38 +448,84 @@ pub fn istft(
     defer allocator.free(frame);
 
     for (0..frames) |f| {
-        const src = spec[f * bins .. (f + 1) * bins];
-        frame[0] = src[0];
-        for (1..bins) |k| frame[k] = src[k];
-
-        if (n_fft % 2 == 0) {
-            frame[n_fft / 2].im = @as(T, 0.0);
-            for (1..n_fft / 2) |k| {
-                frame[n_fft - k] = Complex(T){ .re = src[k].re, .im = -src[k].im };
-            }
-        } else {
-            for (1..bins) |k| {
-                frame[n_fft - k] = Complex(T){ .re = src[k].re, .im = -src[k].im };
-            }
-        }
-
+        fillFrameFromRealBins(T, spec[f * bins .. (f + 1) * bins], frame);
         try fft_ifft.ifftInPlace(T, allocator, frame);
 
         const start = f * hop;
         for (0..n_fft) |i| {
-            out[start + i] += frame[i].re * win[i];
+            padded[start + i] += frame[i].re * win[i];
             denom[start + i] += win[i] * win[i];
         }
     }
 
-    for (0..out_len) |i| {
-        if (denom[i] > 0) out[i] /= denom[i];
+    for (0..padded_len) |i| {
+        if (denom[i] > 0) padded[i] /= denom[i];
     }
+    @memcpy(out[0..out_len], padded[pad .. pad + out_len]);
     return out_len;
 }
 
 const expect = std.testing.expect;
 const expectApproxEqAbs = std.testing.expectApproxEqAbs;
+
+fn testReal2dVsComplex(comptime T: type, allocator: std.mem.Allocator, rows: usize, cols: usize) !void {
+    const bins = cols / 2 + 1;
+    const real = try allocator.alloc(T, rows * cols);
+    defer allocator.free(real);
+    const reference = try allocator.alloc(Complex(T), rows * cols);
+    defer allocator.free(reference);
+    const compact = try allocator.alloc(Complex(T), rows * bins);
+    defer allocator.free(compact);
+
+    var prng = std.Random.DefaultPrng.init(0x2D2D + rows * cols);
+    const random = prng.random();
+    for (real) |*v| v.* = @floatCast(random.float(f64) * 2.0 - 1.0);
+    for (0..rows * cols) |i| reference[i] = .{ .re = real[i], .im = 0 };
+
+    try fft2d(T, allocator, reference, rows, cols);
+    try rfft2d(T, allocator, real, compact, rows, cols);
+
+    const scale: T = (if (T == f32) 1e-4 else 1e-10) * @as(T, @floatFromInt(rows * cols));
+    for (0..rows) |r| {
+        for (0..bins) |c| {
+            try expectApproxEqAbs(reference[r * cols + c].re, compact[r * bins + c].re, scale);
+            try expectApproxEqAbs(reference[r * cols + c].im, compact[r * bins + c].im, scale);
+        }
+    }
+}
+
+fn testReal2dRoundTrip(comptime T: type, allocator: std.mem.Allocator, rows: usize, cols: usize) !void {
+    const bins = cols / 2 + 1;
+    const real = try allocator.alloc(T, rows * cols);
+    defer allocator.free(real);
+    const compact = try allocator.alloc(Complex(T), rows * bins);
+    defer allocator.free(compact);
+    const output = try allocator.alloc(T, rows * cols);
+    defer allocator.free(output);
+
+    var prng = std.Random.DefaultPrng.init(0x7E7E + rows * cols);
+    const random = prng.random();
+    for (real) |*v| v.* = @floatCast(random.float(f64) * 2.0 - 1.0);
+
+    try rfft2d(T, allocator, real, compact, rows, cols);
+    try irfft2d(T, allocator, compact, output, rows, cols);
+
+    const scale: T = (if (T == f32) 1e-4 else 1e-10) * @as(T, @floatFromInt(rows * cols));
+    for (0..rows * cols) |i| try expectApproxEqAbs(real[i], output[i], scale);
+}
+
+test "rfft2d matches complex fft2d f64" {
+    try testReal2dVsComplex(f64, std.testing.allocator, 4, 8);
+}
+test "rfft2d matches complex fft2d f32" {
+    try testReal2dVsComplex(f32, std.testing.allocator, 3, 5);
+}
+test "rfft2d/irfft2d round trip f64" {
+    try testReal2dRoundTrip(f64, std.testing.allocator, 4, 8);
+}
+test "rfft2d/irfft2d round trip f32" {
+    try testReal2dRoundTrip(f32, std.testing.allocator, 3, 5);
+}
 
 fn test2dVsDftGeneric(comptime T: type, rows: usize, cols: usize) !void {
     const allocator = std.testing.allocator;
@@ -388,6 +663,43 @@ test "window endpoints and symmetry" {
     for (rect) |v| try expect(v == 1.0);
 }
 
+fn testStftCenteredGeneric(comptime T: type) !void {
+    const allocator = std.testing.allocator;
+    const tolerance: T = if (T == f32) @as(T, 1e-4) else @as(T, 1e-10);
+    const n_fft: usize = 256;
+    const hop: usize = 64;
+    const input_len: usize = 1024;
+
+    const input = try allocator.alloc(T, input_len);
+    defer allocator.free(input);
+    for (0..input_len) |i| {
+        input[i] = @sin(2.0 * std.math.pi * @as(T, 9.0) * @as(T, @floatFromInt(i)) / @as(T, @floatFromInt(input_len)));
+    }
+
+    var win: [n_fft]T = undefined;
+    window(T, .hamming, &win);
+
+    const bins = n_fft / 2 + 1;
+    const pad = n_fft / 2;
+    const frames = 1 + (input_len + 2 * pad - n_fft) / hop;
+    const spec = try allocator.alloc(Complex(T), frames * bins);
+    defer allocator.free(spec);
+    const output = try allocator.alloc(T, input_len);
+    defer allocator.free(output);
+
+    try expect(try stftWithOptions(T, allocator, input, &win, n_fft, hop, spec, .{ .center = true }) == frames);
+    const used = try istftWithOptions(T, allocator, spec, &win, n_fft, hop, output, .{ .center = true });
+    try expect(used == input_len);
+    for (0..input_len) |i| try expectApproxEqAbs(input[i], output[i], tolerance);
+}
+
+test "centered STFT/ISTFT f64" {
+    try testStftCenteredGeneric(f64);
+}
+test "centered STFT/ISTFT f32" {
+    try testStftCenteredGeneric(f32);
+}
+
 fn testStftRoundTripGeneric(comptime T: type) !void {
     const allocator = std.testing.allocator;
     const tolerance: T = if (T == f32) @as(T, 1e-4) else @as(T, 1e-10);
@@ -476,4 +788,50 @@ test "fftBatch/ifftBatch f64" {
 }
 test "fftBatch/ifftBatch f32" {
     try testBatchGeneric(f32);
+}
+
+test "Blackman-Harris and Kaiser windows" {
+    var bh: [9]f64 = undefined;
+    window(f64, .blackman_harris, &bh);
+    try expectApproxEqAbs(bh[0], 0.00006, 1e-9);
+    try expectApproxEqAbs(bh[4], 1.0, 1e-9);
+    try expectApproxEqAbs(bh[0], bh[8], 1e-12);
+
+    var kaiser: [9]f64 = undefined;
+    kaiserWindow(f64, &kaiser, 8.6);
+    try expectApproxEqAbs(kaiser[4], 1.0, 1e-12);
+    try expectApproxEqAbs(kaiser[0], kaiser[8], 1e-12);
+    try expect(kaiser[0] < kaiser[1]);
+}
+
+fn testBatchRealGeneric(comptime T: type) !void {
+    const allocator = std.testing.allocator;
+    const tolerance: T = if (T == f32) @as(T, 1e-4) else @as(T, 1e-10);
+    const n: usize = 64;
+    const blocks: usize = 3;
+    const bins = n / 2 + 1;
+
+    const input = try allocator.alloc(T, n * blocks);
+    defer allocator.free(input);
+    var prng = std.Random.DefaultPrng.init(0x5EED);
+    const random = prng.random();
+    for (input) |*v| v.* = @floatCast(random.float(f64) * 2.0 - 1.0);
+
+    const spec = try allocator.alloc(Complex(T), blocks * bins);
+    defer allocator.free(spec);
+    const output = try allocator.alloc(T, n * blocks);
+    defer allocator.free(output);
+
+    try expect(try fftBatchReal(T, allocator, input, spec, n) == blocks);
+    try expect(try ifftBatchReal(T, allocator, spec, output, n) == blocks);
+
+    const scale = tolerance * @as(T, @floatFromInt(n));
+    for (0..blocks * n) |i| try expectApproxEqAbs(input[i], output[i], scale);
+}
+
+test "batch real FFT f64" {
+    try testBatchRealGeneric(f64);
+}
+test "batch real FFT f32" {
+    try testBatchRealGeneric(f32);
 }

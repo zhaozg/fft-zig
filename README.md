@@ -14,7 +14,7 @@ Zig FFT（快速傅里叶变换）实现，编译期泛型 `f32`/`f64`，支持�
 ### 安装
 
 ```bash
-zig fetch --save https://github.com/zhaozg/fft-zig/archive/refs/tags/0.4.0.tar.gz
+zig fetch --save https://github.com/zhaozg/fft-zig/archive/refs/tags/0.5.0.tar.gz
 ```
 
 `zig fetch` 会把 `fft` 依赖的 URL 和 hash 写进 `build.zig.zon`。生产环境建议把
@@ -78,6 +78,19 @@ try plan.transform(&data);
 `Plan` 覆盖 4^k、2·4^k、Bluestein 和混合基；前两者与 Bluestein 的 transform
 不再分配。混合基只缓存 scratch。Plan 持有 scratch，不是线程安全的。
 
+### 2D / 实数 2D
+
+```zig
+var image: [4 * 8]f64 = undefined;
+var spec: [4 * 5]std.math.Complex(f64) = undefined; // rows × (cols/2+1)
+try fft.rfft2d(f64, allocator, &image, &spec, 4, 8);
+
+var restored: [4 * 8]f64 = undefined;
+try fft.irfft2d(f64, allocator, &spec, &restored, 4, 8);
+```
+
+复数 2D 用 `fft2d` / `ifft2d`，数据为行优先 `rows×cols`。
+
 ### STFT / ISTFT
 
 ```zig
@@ -93,7 +106,8 @@ var output: [1024]f64 = undefined;
 _ = try fft.istft(f64, allocator, &spec, &win, 256, 64, &output);
 ```
 
-STFT 只处理完整窗口，不做补零；ISTFT 用窗平方和归一化。输入长度必须至少为一帧。
+默认 STFT 只处理完整窗口；`stftWithOptions(..., .{ .center = true })` 会在两侧各补
+`n_fft/2` 个零。ISTFT 用窗平方和归一化。
 
 ### 向后兼容用法
 
@@ -123,7 +137,7 @@ try fft.fftInPlace_f64(allocator, data);
 ## 当前状态 / Current Status
 
 - ✅ **CI 测试通过** - All tests passing on Zig 0.16 and 0.17
-- ✅ **FFT 精度正确** - FFT accuracy verified with comprehensive tests (115/115 tests passing)
+- ✅ **FFT 精度正确** - FFT accuracy verified with comprehensive tests (124/124 tests passing)
 - ✅ **支持大数据** - 大尺寸、实数/复数、任意长度路径均有测试覆盖
 - ✅ **性能优化** - ReleaseFast 下 Radix-4 比 Radix-2 快约 1.5–1.8×
 - ✅ **全面测试** - Validation, performance, and edge case tests included
@@ -220,14 +234,14 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 - ✅ Radix-4 FFT（ReleaseFast 下比 Radix-2 快约 1.5–1.8×）
 - ✅ 2/3/5/7 混合基 FFT（任意长度；无小因子时回退 Bluestein）
 - ✅ 可复用 `Plan`（4^k / 2·4^k 的 transform 零分配）
-- ✅ 2D FFT、`fftShift`/`ifftShift`、Hann/Hamming/Blackman 窗
-- ✅ STFT/ISTFT（WOLA 重叠相加）
-- ✅ 批量复数 FFT（`fftBatch`/`ifftBatch`）
+- ✅ 2D FFT / 实数 2D FFT、`fftShift`/`ifftShift`、Hann/Hamming/Blackman/Blackman-Harris/Kaiser 窗
+- ✅ STFT/ISTFT（WOLA 重叠相加，可选 centering）
+- ✅ 批量复数/实数 FFT（`fftBatch`/`ifftBatch`/`fftBatchReal`/`ifftBatchReal`）
 - ✅ Bluestein FFT（支持任意长度）
 - ✅ 2·4^k 长度走 Radix-4/Radix-2 混合拆分
 - ✅ 实数到复数 FFT / Real-to-complex FFT
 - ✅ 逆 FFT / Inverse FFT
-- ✅ 全面测试套件 / Comprehensive test suite (115 tests)
+- ✅ 全面测试套件 / Comprehensive test suite (124 tests)
 
 ## 测试覆盖 / Test Coverage
 
@@ -256,7 +270,7 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 - Size 1 (identity transform)
 - FFT vs DFT accuracy comparison
 
-测试覆盖如上；运行 `zig build test`（115 个用例）。
+测试覆盖如上；运行 `zig build test`（124 个用例）。
 
 ## 兼容性 / Compatibility
 

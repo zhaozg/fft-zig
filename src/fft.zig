@@ -28,6 +28,8 @@ pub const Plan = fft_plan.Plan;
 // 2D、频谱搬移与窗函数
 pub const fft2d = fft_dsp.fft2d;
 pub const ifft2d = fft_dsp.ifft2d;
+pub const rfft2d = fft_dsp.rfft2d;
+pub const irfft2d = fft_dsp.irfft2d;
 pub const fftShift = fft_dsp.fftShift;
 pub const ifftShift = fft_dsp.ifftShift;
 pub const fftShift2d = fft_dsp.fftShift2d;
@@ -36,8 +38,14 @@ pub const Window = fft_dsp.Window;
 pub const window = fft_dsp.window;
 pub const stft = fft_dsp.stft;
 pub const istft = fft_dsp.istft;
+pub const stftWithOptions = fft_dsp.stftWithOptions;
+pub const istftWithOptions = fft_dsp.istftWithOptions;
+pub const StftOptions = fft_dsp.StftOptions;
+pub const IstftOptions = fft_dsp.IstftOptions;
 pub const fftBatch = fft_dsp.fftBatch;
 pub const ifftBatch = fft_dsp.ifftBatch;
+pub const fftBatchReal = fft_dsp.fftBatchReal;
+pub const ifftBatchReal = fft_dsp.ifftBatchReal;
 
 /// 实数到复数 FFT。
 ///
