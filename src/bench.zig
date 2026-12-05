@@ -13,7 +13,7 @@ const std = @import("std");
 const fft = @import("fft.zig");
 const zbench = @import("zbench");
 
-const fft_version = "0.3.6";
+const fft_version = "0.3.7";
 const default_sizes = [_]usize{ 64, 256, 512, 1000, 1024, 1200, 2048, 4096, 8192, 16384 };
 
 const BenchConfig = struct {

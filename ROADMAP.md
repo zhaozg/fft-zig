@@ -110,26 +110,26 @@ f32 每个复数 8 字节，f64 16 字节；f32 通常更快，大尺寸 Blueste
 - [x] **P1-8（追加）2·4^k 混合拆分**。512/2048/8192… 拆成两个 N/2 Radix-4 FFT 再合并；512 点 in-place 6.7 µs，`fft()` 1024 点 8.6 µs、16384 点 172 µs。
 - [ ] **P1-7（可选，未做）小尺寸 comptime 特化**。64/128/256/512/1024 的常量 twiddle + 展开蝶形。
 
-验收：103/103 通过（Zig 0.16.0 与 0.17.1，Debug 与 ReleaseFast）。P1-8 完成后 `fft()` 1024 点为 8.6 µs；P1-3 支持 2/3/5/7 混合基；P1-4 的 Plan 已覆盖 4^k 与 2·4^k；P1-7 留待后续。
+验收：105/105 通过（Zig 0.16.0 与 0.17.1，Debug 与 ReleaseFast）。P1-8 完成后 `fft()` 1024 点为 8.6 µs；P1-3 支持 2/3/5/7 混合基；P1-4 的 Plan 已覆盖 4^k 与 2·4^k；P1-7 留待后续。
 
 ### P2 — 0.3.1：基准、测试、文档
 
 - [x] **P2-1 重写基准**。zbench `addParam` 为每个 (类型, 长度, 模式) 建独立 context；输入预生成、计时区只含 FFT；修正单位；输出 ns/op、MSamples/s、MFLOP/s；`--size` 不再重复注册。
-- [x] **P2-2 性能测试与单元测试分离**。删除 `src/fft/performance.zig`；`zig build test` 只做正确性（103 个用例，约 0.9 s）。
+- [x] **P2-2 性能测试与单元测试分离**。删除 `src/fft/performance.zig`；`zig build test` 只做正确性（105 个用例，约 0.9 s）。
 - [x] **P2-3 CI**。`zig fmt --check` 阻断；构建 examples；Debug + ReleaseFast 测试；矩阵固定 0.16.0/0.17.1；0.17 跑 bench smoke 并上传输出。移除计时测试后 `failed command ... --listen=-` 噪音消失。
 - [x] **P2-4 文档对齐**。安装改为 `zig fetch`；移除 `TEST_REPORT.md` 链接；bench 章节、examples、测试数已更新。
 - [x] **P2-5 死代码**。删除 `performance.zig`、`twiddle.zig`、`types.zig` 及 `normalize`/`calcMagnitude`/`checkFftInput`；`TwiddleFactorTable` 导出随之移除。
-- [x] **P2-6 基准记录**。已用新 bench 重新生成 `BenchLog.txt`（32 个基准，f32/f64，64–16384）。
+- [x] **P2-6 基准记录**。已用新 bench 重新生成 `BenchLog.txt`（40 个基准，f32/f64，64–16384 加 1000/1200）。
 
 ### P3 — 之后
 
 - [x] 2D FFT（`fft2d`/`ifft2d`）、`fftShift`/`ifftShift`（含 2D）、Hann/Hamming/Blackman 窗、STFT/ISTFT。
-- [ ] 批量接口（一次处理多个等长 FFT）。
-- [ ] 与 pocketfft/FFTW 的对比基准，给出公开数据。
-- [ ] 发布到 Zig 包索引，补 CHANGELOG 与示例构建步骤。
-- [ ] 评估 C ABI 导出（只读接口，不承诺跨版本稳定）。
+- [x] 批量接口 `fftBatch`/`ifftBatch`（复用 `Plan`）。
+- [ ] 与 pocketfft/FFTW 的对比基准，给出公开数据（需要外部 baseline）。
+- [x] `CHANGELOG.md`、examples 构建、0.3.7 tag；Zig 包索引仍需要发布者账号。
+- [x] C ABI 评估：暂不导出。Zig 泛型、allocator 与错误集和稳定 C ABI 不匹配，留到 1.0 之后。
 
-## 性能基线（0.2.0 → 0.3.1）
+## 性能基线（0.2.0 → 0.3.3）
 
 同一台机器、同一个 `std.heap.smp_allocator` 的独立探针（Zig 0.17.1，ReleaseFast，macOS；单次运行均值）。这不是严谨基准，zbench 重写仍在 P2。单位 µs。
 

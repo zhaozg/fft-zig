@@ -1,6 +1,6 @@
 .{
     .name = .fft,
-    .version = "0.3.6",
+    .version = "0.3.7",
     .fingerprint = 0xd7d4178404b7d658,
     .minimum_zig_version = "0.16.0",
 
@@ -18,5 +18,6 @@
         "LICENSE",
         "README.md",
         "ROADMAP.md",
+        "CHANGELOG.md",
     },
 }

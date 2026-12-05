@@ -36,6 +36,8 @@ pub const Window = fft_dsp.Window;
 pub const window = fft_dsp.window;
 pub const stft = fft_dsp.stft;
 pub const istft = fft_dsp.istft;
+pub const fftBatch = fft_dsp.fftBatch;
+pub const ifftBatch = fft_dsp.ifftBatch;
 
 /// 实数到复数 FFT。
 ///

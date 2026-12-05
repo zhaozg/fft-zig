@@ -5,6 +5,7 @@ const fft_utils = @import("utils.zig");
 const fft_plan = @import("plan.zig");
 const fft_r2c = @import("fft_r2c.zig");
 const fft_ifft = @import("ifft.zig");
+const fft_inplace = @import("fft_inplace.zig");
 
 const Complex = std.math.Complex;
 
@@ -123,6 +124,42 @@ pub fn ifft2d(comptime T: type, allocator: std.mem.Allocator, data: []Complex(T)
         v.re *= scale;
         v.im = -v.im * scale;
     }
+}
+
+/// 批量处理连续的等长复数 FFT：data 按 n 个一组切分。
+pub fn fftBatch(comptime T: type, allocator: std.mem.Allocator, data: []Complex(T), n: usize) Error!usize {
+    if (n == 0 or data.len % n != 0) return error.InvalidSize;
+    const count = data.len / n;
+    if (count == 0) return 0;
+
+    var plan = try fft_plan.Plan(T).init(allocator, n);
+    defer plan.deinit();
+    for (0..count) |i| {
+        try plan.transform(data[i * n .. (i + 1) * n]);
+    }
+    return count;
+}
+
+/// 批量逆 FFT：conj → plan.transform → conj / n。
+pub fn ifftBatch(comptime T: type, allocator: std.mem.Allocator, data: []Complex(T), n: usize) Error!usize {
+    if (n == 0 or data.len % n != 0) return error.InvalidSize;
+    const count = data.len / n;
+    if (count == 0) return 0;
+
+    var plan = try fft_plan.Plan(T).init(allocator, n);
+    defer plan.deinit();
+    const scale = @as(T, 1.0) / @as(T, @floatFromInt(n));
+
+    for (0..count) |i| {
+        const block = data[i * n .. (i + 1) * n];
+        for (block) |*v| v.im = -v.im;
+        try plan.transform(block);
+        for (block) |*v| {
+            v.re *= scale;
+            v.im = -v.im * scale;
+        }
+    }
+    return count;
 }
 
 /// 短时傅里叶变换：只处理完整窗口，不做补零。
@@ -389,4 +426,53 @@ test "STFT/ISTFT round trip f64" {
 }
 test "STFT/ISTFT round trip f32" {
     try testStftRoundTripGeneric(f32);
+}
+
+fn testBatchGeneric(comptime T: type) !void {
+    const allocator = std.testing.allocator;
+    const tolerance: T = if (T == f32) @as(T, 1e-5) else @as(T, 1e-11);
+    const n: usize = 64;
+    const count: usize = 3;
+
+    const data = try allocator.alloc(Complex(T), n * count);
+    defer allocator.free(data);
+    const reference = try allocator.alloc(Complex(T), n * count);
+    defer allocator.free(reference);
+    const original = try allocator.alloc(Complex(T), n * count);
+    defer allocator.free(original);
+
+    var prng = std.Random.DefaultPrng.init(0xBA7C);
+    const random = prng.random();
+    for (data) |*v| {
+        v.* = .{
+            .re = @floatCast(random.float(f64) * 2.0 - 1.0),
+            .im = @floatCast(random.float(f64) * 2.0 - 1.0),
+        };
+    }
+    @memcpy(reference, data);
+    @memcpy(original, data);
+
+    try expect(try fftBatch(T, allocator, data, n) == count);
+    for (0..count) |i| {
+        try fft_inplace.fftInPlace(T, allocator, reference[i * n .. (i + 1) * n]);
+        const scale = tolerance * @as(T, @floatFromInt(n));
+        for (0..n) |k| {
+            try expectApproxEqAbs(reference[i * n + k].re, data[i * n + k].re, scale);
+            try expectApproxEqAbs(reference[i * n + k].im, data[i * n + k].im, scale);
+        }
+    }
+
+    try expect(try ifftBatch(T, allocator, data, n) == count);
+    const scale = tolerance * @as(T, @floatFromInt(n));
+    for (0..n * count) |i| {
+        try expectApproxEqAbs(original[i].re, data[i].re, scale);
+        try expectApproxEqAbs(original[i].im, data[i].im, scale);
+    }
+}
+
+test "fftBatch/ifftBatch f64" {
+    try testBatchGeneric(f64);
+}
+test "fftBatch/ifftBatch f32" {
+    try testBatchGeneric(f32);
 }
