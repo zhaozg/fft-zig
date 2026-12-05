@@ -12,16 +12,16 @@ fn getRunArgs(b: *std.Build) ?[]const []const u8 {
     }
 }
 
-pub fn module(b: *std.Build) *std.Build.Module {
-    return b.createModule(.{
-        .root_source_file = b.path("src/fft.zig"),
-    });
-}
-
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
     const run_args = getRunArgs(b);
+
+    // 对外暴露的模块入口。下游用
+    // `b.dependency("fft", .{}).module("fft")` 获取；不在此处绑定 target/optimize。
+    _ = b.addModule("fft", .{
+        .root_source_file = b.path("src/fft.zig"),
+    });
 
     const lib_mod = b.createModule(.{
         .root_source_file = b.path("src/fft.zig"),
@@ -82,47 +82,50 @@ pub fn build(b: *std.Build) void {
     // ============================================================
 
     if (is_zig_17) {
-        const zbench_dep = b.dependency("zbench", .{
+        // zbench 是基准工具，不是库实现。lazyDependency 让普通依赖方
+        // （`zig build` / `zig build test`）完全不下载 zbench；只有执行
+        // `zig build bench` 时才会触发抓取并重新运行 build.zig。
+        if (b.lazyDependency("zbench", .{
             .target = target,
             .optimize = optimize,
-        });
+        })) |zbench_dep| {
+            // 直接从依赖包中取 zbench 的根源文件
+            const zbench_mod = b.createModule(.{
+                .root_source_file = zbench_dep.path("src/zbench.zig"),
+                .target = target,
+                .optimize = optimize,
+            });
 
-        // 直接从依赖包中取 zbench 的根源文件
-        const zbench_mod = b.createModule(.{
-            .root_source_file = zbench_dep.path("src/zbench.zig"),
-            .target = target,
-            .optimize = optimize,
-        });
+            const bench_mod = b.createModule(.{
+                .root_source_file = b.path("src/bench.zig"),
+                .target = target,
+                .optimize = optimize,
+            });
+            bench_mod.addImport("fft", lib_mod);
+            bench_mod.addImport("zbench", zbench_mod);
 
-        const bench_mod = b.createModule(.{
-            .root_source_file = b.path("src/bench.zig"),
-            .target = target,
-            .optimize = optimize,
-        });
-        bench_mod.addImport("fft", lib_mod);
-        bench_mod.addImport("zbench", zbench_mod);
+            const bench_exe = b.addExecutable(.{
+                .name = "bench",
+                .root_module = bench_mod,
+            });
+            b.installArtifact(bench_exe);
 
-        const bench_exe = b.addExecutable(.{
-            .name = "bench",
-            .root_module = bench_mod,
-        });
-        b.installArtifact(bench_exe);
+            const bench_cmd = b.addRunArtifact(bench_exe);
+            bench_cmd.step.dependOn(b.getInstallStep());
 
-        const bench_cmd = b.addRunArtifact(bench_exe);
-        bench_cmd.step.dependOn(b.getInstallStep());
-
-        // zig build bench -Dbench-size=1024 -Dbench-type=f64 -Dbench-dft=true
-        if (b.option(usize, "bench-size", "Only benchmark this FFT size")) |size| {
-            bench_cmd.addArg(b.fmt("--size={d}", .{size}));
+            // zig build bench -Dbench-size=1024 -Dbench-type=f64 -Dbench-dft=true
+            if (b.option(usize, "bench-size", "Only benchmark this FFT size")) |size| {
+                bench_cmd.addArg(b.fmt("--size={d}", .{size}));
+            }
+            if (b.option([]const u8, "bench-type", "Benchmark f32, f64, or all")) |float_type| {
+                bench_cmd.addArg(b.fmt("--type={s}", .{float_type}));
+            }
+            if (b.option(bool, "bench-dft", "Include the DFT reference") orelse false) {
+                bench_cmd.addArg("--with-dft");
+            }
+            const bench_step = b.step("bench", "Run FFT benchmarks using zbench");
+            bench_step.dependOn(&bench_cmd.step);
         }
-        if (b.option([]const u8, "bench-type", "Benchmark f32, f64, or all")) |float_type| {
-            bench_cmd.addArg(b.fmt("--type={s}", .{float_type}));
-        }
-        if (b.option(bool, "bench-dft", "Include the DFT reference") orelse false) {
-            bench_cmd.addArg("--with-dft");
-        }
-        const bench_step = b.step("bench", "Run FFT benchmarks using zbench");
-        bench_step.dependOn(&bench_cmd.step);
     }
 
     // ============================================================

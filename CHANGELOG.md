@@ -2,6 +2,14 @@
 
 本文件记录 fft-zig 的发布版本。0.x 阶段允许破坏性变更。
 
+## 0.6.2
+
+- 包对外入口改为 `b.addModule("fft", ...)`；下游可直接
+  `b.dependency("fft", ...).module("fft")`，修复 README 示例无法使用的问题。
+- `zBench` 改为 lazy dependency；普通下游构建不会下载它，只有
+  `zig build bench` 才抓取。
+- 无库实现/性能变化；测试仍为 128 个用例。
+
 ## 0.6.1
 
 - `fftBatch` 增加 4-lane SIMD 路径：pow4、≥4 块、64–1024 点，相对 Plan

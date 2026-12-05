@@ -6,7 +6,7 @@
 
 ## 项目是什么
 
-fft-zig 是一个纯 Zig 的 FFT 库，当前版本 **0.6.1**。编译期泛型 `f32`/`f64`，
+fft-zig 是一个纯 Zig 的 FFT 库，当前版本 **0.6.2**。编译期泛型 `f32`/`f64`，
 不依赖 C 库；仓库里的 `fft` 可执行文件是 GMT0005/NIST STS 频谱检验 CLI。
 
 公开能力：
@@ -24,6 +24,8 @@ fft-zig 是一个纯 Zig 的 FFT 库，当前版本 **0.6.1**。编译期泛型 
 - 默认：PATH 中的 `zig`（当前 0.17.1）。
 - 兼容：`~/opt/zig-x86_64-macos/0.16.0/zig`。
 - 两个版本都必须通过 build/test；`bench` 只在 0.17+ 可用（zbench 0.14.1）。
+- zBench 只是基准工具，声明为 lazy dependency；下游普通依赖不应下载它。
+- 包对外入口是 `b.addModule("fft", ...)`；下游用 `dependency.module("fft")`。
 - CI 矩阵：Ubuntu/macOS/Windows × 0.16.0/0.17.1；bench smoke 只在 Ubuntu/0.17。
 
 ## 必跑检查

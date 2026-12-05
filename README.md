@@ -14,11 +14,13 @@ Zig FFT（快速傅里叶变换）实现，编译期泛型 `f32`/`f64`，支持�
 ### 安装
 
 ```bash
-zig fetch --save https://github.com/zhaozg/fft-zig/archive/refs/tags/0.6.1.tar.gz
+zig fetch --save https://github.com/zhaozg/fft-zig/archive/refs/tags/0.6.2.tar.gz
 ```
 
 `zig fetch` 会把 `fft` 依赖的 URL 和 hash 写进 `build.zig.zon`。生产环境建议把
-URL 换成固定 tag/commit。然后在 `build.zig` 中添加：
+URL 换成固定 tag/commit。`zBench` 是基准工具，声明为 lazy dependency；
+普通 `b.dependency("fft", ...).module("fft")` 不会下载它，只有执行
+`zig build bench` 才会抓取。然后在 `build.zig` 中添加：
 
 ```zig
 const fft_module = b.dependency("fft", .{ .target = target, .optimize = optimize }).module("fft");

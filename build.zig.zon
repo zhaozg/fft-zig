@@ -1,13 +1,15 @@
 .{
     .name = .fft,
-    .version = "0.6.1",
+    .version = "0.6.2",
     .fingerprint = 0xd7d4178404b7d658,
     .minimum_zig_version = "0.16.0",
 
     .dependencies = .{
+        // 仅 `zig build bench` 使用；lazy 让下游依赖方默认不下载 zBench。
         .zbench = .{
             .url = "https://github.com/hendriknielaender/zBench/archive/refs/tags/v0.14.1.tar.gz",
             .hash = "zbench-0.14.1-YTdc781OAQCR6wxqkgAwm9bG4TnFGzm8c9aE-ZPiTAU1",
+            .lazy = true,
         },
     },
 

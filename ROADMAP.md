@@ -1,11 +1,11 @@
 # ROADMAP
 
-fft-zig 0.6.1 已发布。本文只保留当前状态、已知限制和后续任务；版本细节见
+fft-zig 0.6.2 已发布。本文只保留当前状态、已知限制和后续任务；版本细节见
 [CHANGELOG.md](CHANGELOG.md)，性能原始数据见 [BenchLog.txt](BenchLog.txt)。
 
 ## 当前状态
 
-- 版本 `0.6.1`，tag 已推送；Zig 0.16.0 / 0.17.1，128 个正确性测试。
+- 版本 `0.6.2`，tag 已推送；Zig 0.16.0 / 0.17.1，128 个正确性测试。
 - 1D：实数 `fft`、复数 `fftInPlace`、`fftR2C`、`ifftInPlace`、参考 `dft`。
 - 任意长度：2/3/5/7 混合基；没有小因子时回退 Bluestein。
 - `Plan`：覆盖 4^k、2·4^k、Bluestein 和混合基；前两者的 transform 零分配。
@@ -56,6 +56,7 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 | 0.5.0 | 实数 2D、批量实数、centered STFT、Blackman-Harris/Kaiser |
 | 0.6.0 | 混合基 comptime 因子根 / `m==1` codelet；SoA 评估后不采用 |
 | 0.6.1 | 批量 pow4 4-lane SIMD（1.4–1.9×） |
+| 0.6.2 | 包导出 `module("fft")`、zBench lazy dependency |
 
 ## 后续任务
 
@@ -96,8 +97,33 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 - [x] 混合基 codelet：comptime 因子根 + `m==1` 路径；1000/1200 从 9–10× 缩小到约 3.0–4.6×（FFTW 3.3.11）。
 - [x] SoA + `@Vector` Radix-4：原型比 AoS 慢 0.55–0.88×，不替换。
 - [x] 批量 pow4 4-lane SIMD：4 个独立变换并行，1.4–1.9×；64–1024 点、≥4 块启用。
-- [x] 大 N 线程池（评估完成：不接入）：4-worker pool 在 262144/1048576 点仅 1.17/1.12×，spawn/stage 更差；低于 1.3× 阈值，不发布 0.6.2。
+- [x] 大 N 线程池（评估完成：不接入）：4-worker pool 在 262144/1048576 点仅 1.17/1.12×，spawn/stage 更差；低于 1.3× 阈值。
+- [x] 包导出与依赖：`b.addModule("fft", ...)`；zBench 改为 lazy，下游普通构建不下载。
 - [ ] 包索引与发布：补发布账号/密钥后提交。
+
+
+### 0.7.0 面向 zllama 的实数 FFT（优先级 P2）
+
+依据：zllama 的音频 Mel 前端在 `src/mtmd/fft.zig` 自己封装 Accelerate vDSP；
+`n_fft=512` 走 vDSP，`n_fft=400` 回退纯 Zig DFT；`fbank_kaldi.zig` 另有
+逐运算序的 512 点 FFT。实测（f32，ReleaseFast，单帧幅度谱）：
+
+| n | zllama | fft-zig `fftR2C` | 结论 |
+|---:|---:|---:|---|
+| 512 | 0.585 µs | 3.816 µs | vDSP 快 6.5× |
+| 400 | 154.0 µs | 4.974 µs | fft-zig 快 31× |
+
+正确性：相对峰值误差约 1e-7（512）、3e-8（400），但非 bit-exact。
+
+- [ ] **`RealPlan(T)`**：缓存 N/2 打包复数 Plan、帧缓冲与输出；`powerSpectrum(frame, out, mode)` 支持 magnitude/power、输入 ≤ n 时零填充、每帧零分配。
+- [ ] **频谱模式**：`SpectrumMode`（magnitude/power）避免无用的 sqrt；标准 DFT 缩放与 zllama 对齐。
+- [ ] **接入顺序**：先替换 qwen3a 的 400 点 DFT 后备；512 点继续用 vDSP，除非完成单帧实数 SIMD。
+- [ ] **一致性测试**：对 400/512 帧与 zllama vDSP/DFT 比幅度、功率和最终 log-mel；明确容差，不承诺 bit-exact。
+- [ ] **禁止替换**：`fbank_kaldi` 的逐序 512 点 FFT 保持现状，避免破坏 FunASR 对齐。
+- [ ] **性能目标**：400 点保持 <6 µs/帧；512 点的 RealPlan 目标 <3.5 µs/帧（仍慢于 vDSP，仅用于跨平台/去 Accelerate 场景）。
+- [ ] **线程语义**：RealPlan 不可重入；zllama 若并行帧处理，使用 per-thread plan。
+
+验收：400 点 Mel 端到端误差可接受；512 点不回归 vDSP 路径；新增 f32/f64 与零分配测试。
 
 ### 1.0（优先级 P3）
 
