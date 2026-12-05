@@ -53,6 +53,7 @@ test {
     _ = @import("fft/fft_radix4.zig");
     _ = @import("fft/fft_radix2split.zig");
     _ = @import("fft/plan.zig");
+    _ = @import("fft/dsp.zig");
     _ = @import("fft/validation.zig");
     _ = @import("fft/edge_cases.zig");
     _ = @import("main.zig");

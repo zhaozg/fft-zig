@@ -13,6 +13,7 @@ const fft_r2c = @import("fft/fft_r2c.zig");
 const fft_inplace = @import("fft/fft_inplace.zig");
 const fft_ifft = @import("fft/ifft.zig");
 const fft_plan = @import("fft/plan.zig");
+const fft_dsp = @import("fft/dsp.zig");
 
 /// 本模块统一的错误集合。
 pub const Error = error{ InvalidSize, BufferSizeMismatch, OutOfMemory };
@@ -23,6 +24,16 @@ pub const Complex = std.math.Complex(f64);
 pub const fftInPlace = fft_inplace.fftInPlace;
 pub const ifftInPlace = fft_ifft.ifftInPlace;
 pub const Plan = fft_plan.Plan;
+
+// 2D、频谱搬移与窗函数
+pub const fft2d = fft_dsp.fft2d;
+pub const ifft2d = fft_dsp.ifft2d;
+pub const fftShift = fft_dsp.fftShift;
+pub const ifftShift = fft_dsp.ifftShift;
+pub const fftShift2d = fft_dsp.fftShift2d;
+pub const ifftShift2d = fft_dsp.ifftShift2d;
+pub const Window = fft_dsp.Window;
+pub const window = fft_dsp.window;
 
 /// 实数到复数 FFT。
 ///

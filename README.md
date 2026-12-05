@@ -106,7 +106,7 @@ try fft.fftInPlace_f64(allocator, data);
 ## 当前状态 / Current Status
 
 - ✅ **CI 测试通过** - All tests passing on Zig 0.16 and 0.17
-- ✅ **FFT 精度正确** - FFT accuracy verified with comprehensive tests (92/92 tests passing)
+- ✅ **FFT 精度正确** - FFT accuracy verified with comprehensive tests (101/101 tests passing)
 - ✅ **支持大数据** - 大尺寸、实数/复数、任意长度路径均有测试覆盖
 - ✅ **性能优化** - ReleaseFast 下 Radix-4 比 Radix-2 快约 1.5–1.8×
 - ✅ **全面测试** - Validation, performance, and edge case tests included
@@ -203,11 +203,12 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 - ✅ Radix-4 FFT（ReleaseFast 下比 Radix-2 快约 1.5–1.8×）
 - ✅ 2/3/5/7 混合基 FFT（任意长度；无小因子时回退 Bluestein）
 - ✅ 可复用 `Plan`（4^k / 2·4^k 的 transform 零分配）
+- ✅ 2D FFT、`fftShift`/`ifftShift`、Hann/Hamming/Blackman 窗
 - ✅ Bluestein FFT（支持任意长度）
 - ✅ 2·4^k 长度走 Radix-4/Radix-2 混合拆分
 - ✅ 实数到复数 FFT / Real-to-complex FFT
 - ✅ 逆 FFT / Inverse FFT
-- ✅ 全面测试套件 / Comprehensive test suite (92 tests)
+- ✅ 全面测试套件 / Comprehensive test suite (101 tests)
 
 ## 测试覆盖 / Test Coverage
 
@@ -236,7 +237,7 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 - Size 1 (identity transform)
 - FFT vs DFT accuracy comparison
 
-测试覆盖如上；运行 `zig build test`（92 个用例）。
+测试覆盖如上；运行 `zig build test`（101 个用例）。
 
 ## 兼容性 / Compatibility
 
