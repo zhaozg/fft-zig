@@ -3,10 +3,14 @@
 const std = @import("std");
 const math = std.math;
 const fft_radix2 = @import("fft_radix2.zig");
-const fft_base = @import("base.zig");
+const bluestein = @import("bluestein.zig");
 
 const Complex = std.math.Complex;
 const Error = error{ InvalidSize, OutOfMemory };
+
+fn zero(comptime T: type) Complex(T) {
+    return Complex(T){ .re = @as(T, 0.0), .im = @as(T, 0.0) };
+}
 
 const MAX_FACTOR = 7;
 
@@ -130,7 +134,13 @@ fn mixedDftRec(
     }
 }
 
-pub fn fftMixedRadix(comptime T: type, allocator: std.mem.Allocator, data: []Complex(T)) Error!void {
+/// 与 fftMixedRadix 相同，但混合基路径使用调用方提供的 n 点输出缓冲区。
+pub fn fftMixedRadixWithScratch(
+    comptime T: type,
+    allocator: std.mem.Allocator,
+    data: []Complex(T),
+    out: []Complex(T),
+) Error!void {
     const n = data.len;
     if (n <= 1) return;
     if (isPowerOfTwo(n)) {
@@ -142,8 +152,7 @@ pub fn fftMixedRadix(comptime T: type, allocator: std.mem.Allocator, data: []Com
     }
 
     if (smallestFactor(n) != 0) {
-        const out = try allocator.alloc(Complex(T), n);
-        defer allocator.free(out);
+        if (out.len < n) return error.InvalidSize;
         try mixedDftRec(T, allocator, data, 0, 1, n, out);
         @memcpy(data, out);
     } else {
@@ -151,66 +160,23 @@ pub fn fftMixedRadix(comptime T: type, allocator: std.mem.Allocator, data: []Com
     }
 }
 
-/// Bluestein 卷积所需的 chirp 因子 exp(-i*pi*k^2/n)。
-///
-/// k^2 先对 2n 取模，再用 f64 计算相位，避免大 k 时 f32 的
-/// 尾数截断和三角函数参数约简误差。
-fn bluesteinChirp(comptime T: type, k: usize, n: usize) Complex(T) {
-    const kk: u128 = @as(u128, k) * @as(u128, k);
-    const period: u128 = @as(u128, n) * 2;
-    const reduced: u128 = kk % period;
-    const phase: f64 = math.pi * @as(f64, @floatFromInt(reduced)) / @as(f64, @floatFromInt(n));
-    return Complex(T){
-        .re = @floatCast(@cos(phase)),
-        .im = @floatCast(-@sin(phase)),
-    };
-}
-
-fn zero(comptime T: type) Complex(T) {
-    return Complex(T){ .re = @as(T, 0.0), .im = @as(T, 0.0) };
-}
-
-/// m 必须是 2 的幂；用于 Bluestein 的卷积结果还原。
-fn ifftPow2InPlace(comptime T: type, allocator: std.mem.Allocator, data: []Complex(T)) Error!void {
+pub fn fftMixedRadix(comptime T: type, allocator: std.mem.Allocator, data: []Complex(T)) Error!void {
     const n = data.len;
-    if (n == 0) return;
-    for (data) |*v| v.im = -v.im;
-    try fft_base.fftInPlaceBase(T, allocator, data);
-    const inv = @as(T, 1.0) / @as(T, @floatFromInt(n));
-    for (data) |*v| {
-        v.re *= inv;
-        v.im = -v.im * inv;
+    if (n <= 1) return;
+    if (isPowerOfTwo(n)) {
+        return fft_radix2.fftRadix2(T, data);
     }
+    if (n > 32 and smallestFactor(n) != 0) {
+        const out = try allocator.alloc(Complex(T), n);
+        defer allocator.free(out);
+        try fftMixedRadixWithScratch(T, allocator, data, out);
+        return;
+    }
+    try fftMixedRadixWithScratch(T, allocator, data, &.{});
 }
 
 pub fn fftBluestein(comptime T: type, allocator: std.mem.Allocator, data: []Complex(T)) Error!void {
-    const n = data.len;
-    if (n <= 1) return;
-    const m = nextPowerOfTwo(2 * n - 1);
-
-    const chirp = try allocator.alloc(Complex(T), n);
-    defer allocator.free(chirp);
-    for (0..n) |k| chirp[k] = bluesteinChirp(T, k, n);
-
-    const a = try allocator.alloc(Complex(T), m);
-    defer allocator.free(a);
-    const b = try allocator.alloc(Complex(T), m);
-    defer allocator.free(b);
-    const c = try allocator.alloc(Complex(T), m);
-    defer allocator.free(c);
-
-    for (0..n) |k| a[k] = data[k].mul(chirp[k]);
-    for (n..m) |k| a[k] = zero(T);
-
-    for (0..n) |k| b[k] = Complex(T){ .re = chirp[k].re, .im = -chirp[k].im };
-    for (1..n) |k| b[m - k] = b[k];
-    for (n..(m - n + 1)) |k| b[k] = zero(T);
-
-    try fft_base.fftInPlaceBase(T, allocator, a);
-    try fft_base.fftInPlaceBase(T, allocator, b);
-    for (0..m) |k| c[k] = a[k].mul(b[k]);
-    try ifftPow2InPlace(T, allocator, c);
-    for (0..n) |k| data[k] = c[k].mul(chirp[k]);
+    try bluestein.fftInPlace(T, allocator, data);
 }
 
 pub fn optimizedDFTInPlace(comptime T: type, allocator: std.mem.Allocator, data: []Complex(T)) Error!void {

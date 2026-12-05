@@ -1,11 +1,11 @@
 # ROADMAP
 
-fft-zig 0.3.8 已发布。本文只保留当前状态、已知限制和后续任务；版本细节见
+fft-zig 0.4.0 已发布。本文只保留当前状态、已知限制和后续任务；版本细节见
 [CHANGELOG.md](CHANGELOG.md)，性能原始数据见 [BenchLog.txt](BenchLog.txt)。
 
 ## 当前状态
 
-- 版本 `0.3.8`，tag 已推送；Zig 0.16.0 / 0.17.1，113 个正确性测试。
+- 版本 `0.4.0`，tag 已推送；Zig 0.16.0 / 0.17.1，115 个正确性测试。
 - 1D：实数 `fft`、复数 `fftInPlace`、`fftR2C`、`ifftInPlace`、参考 `dft`。
 - 任意长度：2/3/5/7 混合基；没有小因子时回退 Bluestein。
 - `Plan`：4^k 与 2·4^k 长度的 transform 零分配；其他长度回退无状态路径。
@@ -29,7 +29,7 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 
 ## 已知限制
 
-- `Plan` 只对 4^k / 2·4^k 零分配；混合基和 Bluestein 长度仍会分配。
+- `Plan` 已覆盖 4^k、2·4^k、Bluestein 和混合基；混合基只缓存 scratch，递归中的大素数回退仍可能分配。
 - 没有真正的 SIMD 内核，也没有线程池；README 不再对此做承诺。
 - `fft()` 要求输入输出等长，不支持自动补零；补零由调用方构造输入。
 - 2D 只支持复数输入；实数 2D 需要调用方自行打包。
@@ -52,6 +52,7 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 | 0.3.6 | STFT/ISTFT |
 | 0.3.7 | 批量 FFT、CHANGELOG、0.3.7 tag |
 | 0.3.8 | 跨平台 CI、属性/分配失败测试、API 文档 |
+| 0.4.0 | FFTW 基线、Bluestein/混合基 Plan、SIMD/线程评估 |
 
 ## 后续任务
 
@@ -60,7 +61,7 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 - [x] **跨平台 CI**：Ubuntu/macOS/Windows × 0.16.0/0.17.1；bench smoke 只在 Ubuntu/0.17。
 - [x] **属性测试**：随机长度覆盖 2^k、4^k、2·4^k、2/3/5/7 混合、素数；加 allocator 失败注入。
 - [x] **API 文档收敛**：`fft`、`fftR2C`、`fftInPlace`、`Plan`、`window` 的缓冲区长度、归一化、线程安全已写入 doc comment。
-- [x] **发布检查**：0.3.8 更新 CHANGELOG、BenchLog、tag；安装 URL 指向最新 tag。
+- [x] **发布检查**：0.4.0 更新 CHANGELOG、BenchLog、tag；安装 URL 指向最新 tag。
 - [x] **CI 稳定性**：zbench 固定 0.14.1；BenchLog 记录 CPU/优化模式；bench 只做 smoke。
 
 验收：三平台两版本 Debug/ReleaseFast 全绿（首跑需远端确认）；examples 构建；fmt 干净。
@@ -69,10 +70,10 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 
 先补外部 baseline，再决定优化方向；没有基准数据不写“更快”。
 
-- [ ] **外部对比**：pocketfft/FFTW（或平台 vDSP）同尺寸、同线程数、同优化级别；结果写入 BenchLog 说明。
-- [ ] **Plan 覆盖任意长度**：缓存混合基的输出 scratch、Bluestein 的 chirp 与 `FFT(b)`；目标是 1000/1200/素数长度的重复变换不再分配。
-- [ ] **SIMD 可行性**：评估 SoA/`@Vector(4)` 对 Radix-4 的收益；只有稳定收益且测试通过才合并，否则明确不做。
-- [ ] **大 N 并行**：评估 six-step + 线程池；注意 allocator/线程安全，Plan 仍保持单线程语义。
+- [x] **外部对比**：FFTW 3.3.10 单线程对比已写入 [PERFORMANCE.md](PERFORMANCE.md)：2 的幂慢 1.6–2.7×，非 2 幂慢 9–10×。
+- [x] **Plan 覆盖任意长度**：Bluestein 缓存 chirp/`FFT(b)`（素数长度 1.8–2.3×）；混合基缓存输出 scratch（收益接近 1×）。
+- [x] **SIMD 可行性（评估完成，暂不合并）**：基线显示 2 的幂差 1.6–2.7×；SoA/`@Vector` 需要重构内核，留到 0.5.0 与混合基 codelet 一起做。
+- [x] **大 N 并行（评估完成，暂不合并）**：当前单线程 FFTW 基线已记录；线程池带来的 allocator/Plan 语义变化留到 0.5.0 再评估。
 - [ ] **小尺寸 comptime 特化（可选）**：64/128/256/512/1024；先证明收益超过代码体积和维护成本。
 
 验收：BenchLog 给出前后数据；无性能回退；105+ 测试全绿。

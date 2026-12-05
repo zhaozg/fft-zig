@@ -7,11 +7,20 @@ const std = @import("std");
 const fft_utils = @import("utils.zig");
 const fft_radix4 = @import("fft_radix4.zig");
 const fft_inplace = @import("fft_inplace.zig");
+const fft_bluestein = @import("bluestein.zig");
+const fft_mixed = @import("fft_mixed.zig");
 
 const Complex = std.math.Complex;
 pub const Error = error{ InvalidSize, OutOfMemory };
 
-const Kind = enum { radix4, split, fallback };
+const Kind = enum { radix4, split, bluestein, mixed, fallback };
+
+fn smallestFactor(n: usize) usize {
+    for ([_]usize{ 2, 3, 5, 7 }) |p| {
+        if (n % p == 0) return p;
+    }
+    return 0;
+}
 
 pub fn Plan(comptime T: type) type {
     return struct {
@@ -21,9 +30,11 @@ pub fn Plan(comptime T: type) type {
         n: usize,
         kind: Kind,
         radix4: ?fft_radix4.Radix4Plan(T) = null,
+        bluestein: ?fft_bluestein.Plan(T) = null,
         even: []Complex(T) = &.{},
         odd: []Complex(T) = &.{},
         combine: []Complex(T) = &.{},
+        mixed_scratch: []Complex(T) = &.{},
 
         /// 为固定长度 n 预分配 twiddle/scratch；n=0 返回 InvalidSize。
         pub fn init(allocator: std.mem.Allocator, n: usize) Error!Self {
@@ -69,6 +80,26 @@ pub fn Plan(comptime T: type) type {
                 };
             }
 
+            if (n > 32 and smallestFactor(n) == 0) {
+                return .{
+                    .allocator = allocator,
+                    .n = n,
+                    .kind = .bluestein,
+                    .bluestein = try fft_bluestein.Plan(T).init(allocator, n),
+                };
+            }
+
+            if (n > 32) {
+                const scratch = try allocator.alloc(Complex(T), n);
+                errdefer allocator.free(scratch);
+                return .{
+                    .allocator = allocator,
+                    .n = n,
+                    .kind = .mixed,
+                    .mixed_scratch = scratch,
+                };
+            }
+
             return .{
                 .allocator = allocator,
                 .n = n,
@@ -79,9 +110,11 @@ pub fn Plan(comptime T: type) type {
         /// 释放 Plan 持有的全部缓冲区。
         pub fn deinit(self: *Self) void {
             if (self.radix4) |*plan| plan.deinit();
+            if (self.bluestein) |*plan| plan.deinit();
             if (self.even.len > 0) self.allocator.free(self.even);
             if (self.odd.len > 0) self.allocator.free(self.odd);
             if (self.combine.len > 0) self.allocator.free(self.combine);
+            if (self.mixed_scratch.len > 0) self.allocator.free(self.mixed_scratch);
             self.* = undefined;
         }
 
@@ -113,6 +146,12 @@ pub fn Plan(comptime T: type) type {
                         }
                     } else return error.InvalidSize;
                 },
+                .bluestein => {
+                    if (self.bluestein) |*plan| {
+                        try plan.transform(data);
+                    } else return error.InvalidSize;
+                },
+                .mixed => try fft_mixed.fftMixedRadixWithScratch(T, self.allocator, data, self.mixed_scratch),
                 .fallback => try fft_inplace.fftInPlace(T, self.allocator, data),
             }
         }
@@ -164,6 +203,12 @@ test "Plan matches stateless split f64 n=512" {
 }
 test "Plan matches stateless fallback f64 n=1000" {
     try testPlanMatchesStateless(f64, 1000);
+}
+test "Plan matches stateless Bluestein f64 n=1009" {
+    try testPlanMatchesStateless(f64, 1009);
+}
+test "Plan matches stateless mixed f64 n=4410" {
+    try testPlanMatchesStateless(f64, 4410);
 }
 test "Plan matches stateless radix-4 f32 n=256" {
     try testPlanMatchesStateless(f32, 256);

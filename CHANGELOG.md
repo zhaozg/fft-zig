@@ -2,6 +2,13 @@
 
 本文件记录 fft-zig 的发布版本。0.x 阶段允许破坏性变更。
 
+## 0.4.0
+
+- 建立 FFTW 3.3.10 单线程对比基线（见 PERFORMANCE.md）：2 的幂慢 1.6–2.7×，非 2 幂慢约 9–10×。
+- `Plan` 扩展到 Bluestein 和混合基长度：素数/无小因子长度重复变换快 1.8–2.3×；混合基缓存 scratch。
+- 评估 SIMD 与线程池：暂不合并，优先留给混合基 codelet 与 SoA Radix-4。
+- 属性测试累计 115 个用例。
+
 ## 0.3.8
 
 - CI matrix 扩到 Ubuntu/macOS/Windows，Debug + ReleaseFast。
