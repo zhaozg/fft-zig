@@ -78,7 +78,8 @@ pub fn RealPlan(comptime T: type) type {
         }
 
         /// 计算实数帧的幅度/功率谱，输出 n/2+1 个 bin。
-        /// 输入可短于 n（右侧补零），不能长于 n；每次调用不分配内存。
+        /// 输入可短于 n（右侧补零），不能长于 n。对 400/512 这类无大素数余项的
+        /// 长度，每帧不分配；其他长度仍可能走 Plan 的 Bluestein 回退。
         pub fn powerSpectrum(
             self: *Self,
             input: []const T,

@@ -16,7 +16,7 @@ fft-zig 是一个纯 Zig 的 FFT 库，当前版本 **0.6.2**。编译期泛型 
 - `Plan`：4^k、2·4^k、Bluestein、混合基的重复变换。
 - 2D：`fft2d` / `ifft2d`（复数）、`rfft2d` / `irfft2d`（实数紧凑谱）。
 - 批量：`fftBatch` / `ifftBatch`、`fftBatchReal` / `ifftBatchReal`；pow4 批量有 4-lane SIMD 路径。
-- 实数流：`RealPlan`（每帧零分配，magnitude/power）。
+- 实数流：`RealPlan`（400/512 每帧零分配，magnitude/power）。
 - 信号：`stft` / `istft`（可选 centering）、`fftShift`、Blackman-Harris/Kaiser 窗。
 - 基准：zbench；FFTW 对比见 [PERFORMANCE.md](PERFORMANCE.md)。
 

@@ -115,7 +115,7 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 
 正确性：相对峰值误差约 1e-7（512）、3e-8（400），但非 bit-exact。
 
-- [x] **`RealPlan(T)`**：缓存 N/2 打包复数 Plan、帧缓冲与谱缓冲；`powerSpectrum(frame, out, mode)` 支持 magnitude/power、输入 ≤ n 时零填充、每帧零分配。
+- [x] **`RealPlan(T)`**：缓存 N/2 打包复数 Plan、帧缓冲与谱缓冲；`powerSpectrum(frame, out, mode)` 支持 magnitude/power、输入 ≤ n 时零填充；400/512 每帧零分配，其他长度仍可能走 Plan 回退。
 - [x] **频谱模式**：`SpectrumMode`（magnitude/power）避免无用的 sqrt；标准 DFT 缩放与 zllama 对齐。
 - [ ] **接入顺序**：先替换 qwen3a 的 400 点 DFT 后备；512 点继续用 vDSP，除非完成单帧实数 SIMD。
 - [ ] **一致性测试**：对 400/512 帧与 zllama vDSP/DFT 比幅度、功率和最终 log-mel；明确容差，不承诺 bit-exact。

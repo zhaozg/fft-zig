@@ -92,7 +92,7 @@ defer plan.deinit();
 
 ### 实数 FFT Plan（0.7.0 开发中）
 
-逐帧音频处理用 `RealPlan`，复用打包缓冲和帧缓冲，每帧零分配：
+逐帧音频处理用 `RealPlan`，复用打包缓冲和帧缓冲；400/512 等支持长度每帧零分配：
 
 ```zig
 var rp = try fft.RealPlan(f32).init(allocator, 512);
@@ -264,7 +264,7 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 - ✅ Radix-4 FFT（ReleaseFast 下比 Radix-2 快约 1.5–1.8×）
 - ✅ 2/3/5/7 混合基 FFT（任意长度；无小因子时回退 Bluestein）
 - ✅ 可复用 `Plan`（4^k / 2·4^k / Bluestein 的 transform 零分配）
-- 🚧 可复用实数 `RealPlan`（幅度/功率谱、帧缓冲复用，0.7.0 开发中）
+- 🚧 可复用实数 `RealPlan`（幅度/功率谱、帧缓冲复用，400/512 零分配，0.7.0 开发中）
 - ✅ 混合基 comptime 因子根 / `m==1` codelet
 - ✅ 2D FFT / 实数 2D FFT、`fftShift`/`ifftShift`、Hann/Hamming/Blackman/Blackman-Harris/Kaiser 窗
 - ✅ STFT/ISTFT（WOLA 重叠相加，可选 centering）
