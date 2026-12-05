@@ -56,6 +56,27 @@ pub fn build(b: *std.Build) void {
     run_step.dependOn(&run_cmd.step);
 
     // ============================================================
+    // 示例
+    // ============================================================
+
+    const example_names = [_][]const u8{ "f32_example", "f64_example", "comparison" };
+    const examples_step = b.step("examples", "Build all examples");
+    for (example_names) |name| {
+        const example_mod = b.createModule(.{
+            .root_source_file = b.path(b.fmt("examples/{s}.zig", .{name})),
+            .target = target,
+            .optimize = optimize,
+        });
+        example_mod.addImport("fft", lib_mod);
+        const example_exe = b.addExecutable(.{
+            .name = name,
+            .root_module = example_mod,
+        });
+        const install_example = b.addInstallArtifact(example_exe, .{});
+        examples_step.dependOn(&install_example.step);
+    }
+
+    // ============================================================
     // 基准测试 (zbench) – 直接使用源码，不依赖其 build.zig 的模块
     // 仅 zig 0.17+ 启用（zbench 0.14.x 要求 zig 0.17）
     // ============================================================
@@ -89,7 +110,17 @@ pub fn build(b: *std.Build) void {
 
         const bench_cmd = b.addRunArtifact(bench_exe);
         bench_cmd.step.dependOn(b.getInstallStep());
-        if (run_args) |args| bench_cmd.addArgs(args);
+
+        // zig build bench -Dbench-size=1024 -Dbench-type=f64 -Dbench-dft=true
+        if (b.option(usize, "bench-size", "Only benchmark this FFT size")) |size| {
+            bench_cmd.addArg(b.fmt("--size={d}", .{size}));
+        }
+        if (b.option([]const u8, "bench-type", "Benchmark f32, f64, or all")) |float_type| {
+            bench_cmd.addArg(b.fmt("--type={s}", .{float_type}));
+        }
+        if (b.option(bool, "bench-dft", "Include the DFT reference") orelse false) {
+            bench_cmd.addArg("--with-dft");
+        }
         const bench_step = b.step("bench", "Run FFT benchmarks using zbench");
         bench_step.dependOn(&bench_cmd.step);
     }

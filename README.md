@@ -100,7 +100,7 @@ try fft.fftInPlace_f64(allocator, data);
 ## 当前状态 / Current Status
 
 - ✅ **CI 测试通过** - All tests passing on Zig 0.16 and 0.17
-- ✅ **FFT 精度正确** - FFT accuracy verified with comprehensive tests (100/100 tests passing)
+- ✅ **FFT 精度正确** - FFT accuracy verified with comprehensive tests (96/96 tests passing)
 - ✅ **支持大数据** - 大尺寸、实数/复数、任意长度路径均有测试覆盖
 - ✅ **性能优化** - ReleaseFast 下 Radix-4 比 Radix-2 快约 1.5–1.8×
 - ✅ **全面测试** - Validation, performance, and edge case tests included
@@ -120,101 +120,86 @@ zig fmt build.zig src/
 
 ## 基准测试工具 / Benchmark Tool
 
-项目内置了基于 [zbench](https://github.com/hendriknielaender/zBench) 的 FFT 基准测试工具，用于评估不同配置下的 FFT 性能。
+项目内置基于 [zbench](https://github.com/hendriknielaender/zBench) 0.14 的基准测试工具。
+`bench` step 只在 Zig 0.17+ 提供；库核心（`zig build` / `zig build test`）仍支持 0.16 与 0.17。
 
-> **注意**：`zig build bench` 依赖 zbench 0.14.x，其仅支持 Zig 0.17+；
-> 项目核心（`zig build` / `zig build test`）同时支持 Zig 0.16 与 0.17，
-> 在 Zig 0.16 下不提供 `bench` 步骤。
+每个 benchmark 使用独立 context，输入数据和缓冲区在计时区外准备好；计时区只包含 FFT
+调用本身（in-place 模式包含一次恢复输入的 memcpy）。
 
 ### 基本用法
 
 ```bash
-# 运行所有基准测试（默认 Debug 模式，测试 f32 和 f64）
-zig build bench
+# 全部默认尺寸（64,256,512,1024,2048,4096,8192,16384），f32+f64
+zig build bench -Doptimize=ReleaseFast
 
-# 指定 FFT 大小和浮点类型
-zig build bench -- --size=1024 --type=f64
+# 只测一个尺寸/类型
+zig build bench -Doptimize=ReleaseFast -Dbench-size=1024 -Dbench-type=f64
 
-# 使用 ReleaseFast 模式运行（更接近真实性能）
-zig build bench -Doptimize=ReleaseFast -- --size=4096 --type=all
+# 加入 DFT 参考（建议配合单尺寸）
+zig build bench -Doptimize=ReleaseFast -Dbench-size=1024 -Dbench-dft=true
+
+# 也可以直接运行已构建的二进制（支持 --size/--type/--with-dft）
+zig build
+zig-out/bin/bench --size=1024 --type=f64 --with-dft
 ```
-
-### 命令行选项
-
-| 选项 | 说明 | 默认值 |
-|------|------|--------|
-| `--size=N` | FFT 大小（2 的幂） | `1024` |
-| `--type=T` | 浮点类型：`f32`、`f64` 或 `all` | `all` |
-| `--no-inplace` | 跳过 in-place FFT 测试 | 启用 |
-| `--no-outofplace` | 跳过 out-of-place FFT 测试 | 启用 |
-| `--with-dft` | 包含 DFT 参考测试（很慢） | 禁用 |
-| `--help`, `-h` | 显示帮助信息 | |
 
 ### 构建选项
 
 | 选项 | 说明 | 默认值 |
 |------|------|--------|
-| `-Doptimize=Debug` | Debug 模式（默认） | Debug |
-| `-Doptimize=ReleaseFast` | ReleaseFast 模式 | |
-| `-Doptimize=ReleaseSafe` | ReleaseSafe 模式 | |
-| `-Doptimize=ReleaseSmall` | ReleaseSmall 模式 | |
+| `-Dbench-size=N` | 只测这个 FFT 大小 | 八个默认尺寸 |
+| `-Dbench-type=T` | `f32`、`f64` 或 `all` | `all` |
+| `-Dbench-dft=true` | 加入 DFT 参考 | 关闭 |
+| `-Doptimize=ReleaseFast` | 优化模式 | `Debug` |
+
+`zig build bench -- --size=...` 不会把参数转发给 bench；请用上面的 `-Dbench-*` 选项，
+或直接运行 `zig-out/bin/bench`。
+
+### 二进制选项
+
+| 选项 | 说明 | 默认值 |
+|------|------|--------|
+| `--size=N` | 只测这个 FFT 大小 | 八个默认尺寸 |
+| `--type=T` | `f32`、`f64` 或 `all` | `all` |
+| `--no-inplace` | 跳过 in-place FFT | 启用 |
+| `--no-outofplace` | 跳过 out-of-place FFT | 启用 |
+| `--with-dft` | 加入 DFT 参考（建议配合 `--size`） | 关闭 |
+| `--help`, `-h` | 显示帮助 | |
 
 ### 输出示例
 
-```
-╔══════════════════════════════════════════╗
-║      FFT 基准测试工具 (zbench)           ║
-╚══════════════════════════════════════════╝
- I: In-Place
- O: Out-of-Place
-
-测试时间: 2026-05-23 06:03:39
-优化模式: ReleaseFast
-FFT 版本: 0.1.1
-
-配置:
-  FFT 大小: 64
-  浮点类型: f64
-  In-Place: yes
-  Out-of-Place: yes
-  DFT 参考: no
-
-系统信息:
-  操作系统: macos x86_64
-  CPU:      Intel(R) Core(TM) i7-1068NG7 CPU @ 2.30GHz
-  核心数:   4
-  内存:     16.000GiB
-
-共 12 个基准测试
-
-benchmark     runs     total time     time/run (avg ± σ)    (min ... max)                p75        p99        p995
---------------------------------------------------------------------------------------------------------------------------
-I f64 64      100000   184.554ms      1.845us ± 1.085us     (1.749us ... 75.996us)       1.804us    1.966us    1.974us
-O f64 64      83080    2.162s         26.025us ± 7.223us    (21.794us ... 395.741us)     25.932us   58.798us   68.48us
-...
+```text
+I f64 1024    100000   1.256s         12.568us ± 4.757us   1303578372.998 81473648.312   (11.58us ... 481.48us)   11.767us  25.612us  35.797us
+             -> 12568.48 ns/op, 81.474 MSamples/s, 4073.7 MFLOP/s
+O f64 1024    100000   863.868ms      8.638us ± 2.645us    2844878271.917 118536594.663  (8.115us ... 163.321us)   8.37us    11.896us  16.188us
+             -> 8638.68 ns/op, 118.537 MSamples/s, 5926.8 MFLOP/s
 ```
 
-输出说明：
-- **I**: In-Place FFT（原地变换）
-- **O**: Out-of-Place FFT（非原地变换）
-- **runs**: 迭代次数
-- **total time**: 总耗时
-- **time/run (avg ± σ)**: 单次平均耗时 ± 标准差
-- **(min ... max)**: 最小 ... 最大耗时
-- **p75/p99/p995**: 75%/99%/99.5% 分位耗时
+- **I / O / D**：In-Place、Out-of-Place、DFT reference。
+- **runs / total time**：迭代次数与总耗时。
+- **time/run (avg ± σ)**：单次耗时均值与标准差。
+- **bytes/sec / items/sec**：zbench 按每次处理的字节数和样本数换算的吞吐。
+- **`->` 行**：均值 ns/op、MSamples/s、MFLOP/s。FFT 按 `5N·log2(N)` 估算 FLOPs，
+  DFT 按 `8N²` 估算。
+- in-place 行包含一次恢复输入的 memcpy；out-of-place 行是公开的 `fft()`（实数输入）。
+
+完整记录见 [BenchLog.txt](BenchLog.txt)。
 
 ### 更新性能跟踪文件
 
-> zig-out/bin/bench --with-dft > BenchLog.txt
+```bash
+zig build bench -Doptimize=ReleaseFast > BenchLog.txt
+```
 
 ## 功能特性 / Features
 
 - ✅ Radix-2 FFT
 - ✅ Radix-4 FFT（ReleaseFast 下比 Radix-2 快约 1.5–1.8×）
 - ✅ Bluestein FFT（支持任意长度）
+- ✅ 2·4^k 长度走 Radix-4/Radix-2 混合拆分
 - ✅ 实数到复数 FFT / Real-to-complex FFT
 - ✅ 逆 FFT / Inverse FFT
-- ✅ 全面测试套件 / Comprehensive test suite (100 tests)
+- ✅ 全面测试套件 / Comprehensive test suite (96 tests)
 
 ## 测试覆盖 / Test Coverage
 
@@ -230,7 +215,7 @@ O f64 64      83080    2.162s         26.025us ± 7.223us    (21.794us ... 395.7
 
 ### 性能测试 / Performance Tests
 
-- Various sizes (64 to 262144 samples)
+- Various sizes (64 to 16384 samples, see BenchLog.txt)
 - Radix-2 vs Radix-4 comparison
 - Large data handling
 - Memory allocation patterns

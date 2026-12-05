@@ -2,18 +2,16 @@
 //!
 //! 使用 f32 的优势：
 //! - 内存占用减半（相比 f64）
-//! - 计算速度更快（SIMD 可处理更多元素）
+//! - 计算速度通常更快
 //! - 适合音频、图像等对精度要求不高的场景
 //!
-//! 运行方式：zig build run-examples
+//! 运行方式：zig build examples，然后执行 zig-out/bin/f32_example
 
 const std = @import("std");
 const fft = @import("fft");
 
 pub fn main() !void {
-    var gpa = std.heap.GeneralPurposeAllocator(.{}){};
-    defer _ = gpa.deinit();
-    const allocator = gpa.allocator();
+    const allocator = std.heap.page_allocator;
 
     const N = 1024; // FFT 点数
 

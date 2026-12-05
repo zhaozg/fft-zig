@@ -5,15 +5,13 @@
 //! - 适合科学计算、信号处理等对精度要求高的场景
 //! - 与旧版 API 完全兼容（fft_f64 别名）
 //!
-//! 运行方式：zig build run-examples
+//! 运行方式：zig build examples，然后执行 zig-out/bin/f64_example
 
 const std = @import("std");
 const fft = @import("fft");
 
 pub fn main() !void {
-    var gpa = std.heap.GeneralPurposeAllocator(.{}){};
-    defer _ = gpa.deinit();
-    const allocator = gpa.allocator();
+    const allocator = std.heap.page_allocator;
 
     const N = 2048; // FFT 点数
 
@@ -25,8 +23,8 @@ pub fn main() !void {
         const t = @as(f64, @floatFromInt(i)) / @as(f64, @floatFromInt(N));
         // 50Hz 主频 + 120Hz 谐波 + 噪声
         input[i] = 0.7 * @sin(2.0 * std.math.pi * 50.0 * t) +
-                   0.3 * @sin(2.0 * std.math.pi * 120.0 * t) +
-                   0.1 * @sin(2.0 * std.math.pi * 200.0 * t);
+            0.3 * @sin(2.0 * std.math.pi * 120.0 * t) +
+            0.1 * @sin(2.0 * std.math.pi * 200.0 * t);
     }
 
     // 分配输出缓冲区
@@ -68,5 +66,5 @@ pub fn main() !void {
     std.debug.print("\n  能量守恒验证（Parseval 定理）：\n", .{});
     std.debug.print("    时域能量：{d:.10}\n", .{energy_time});
     std.debug.print("    频域能量：{d:.10}\n", .{energy_freq});
-    std.debug.print("    相对误差：{d:.2e}\n", .{@abs(energy_time - energy_freq) / energy_time});
+    std.debug.print("    相对误差：{d:.8}\n", .{@abs(energy_time - energy_freq) / energy_time});
 }

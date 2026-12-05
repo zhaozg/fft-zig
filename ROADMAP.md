@@ -23,7 +23,7 @@ fft-zig 是 Zig 的纯依赖 FFT 模块，编译期泛型 `f32`/`f64`，支持 2
 | 小尺寸 DFT 悬崖 | `fft()` 64/128/256 点约 36/97/342 µs，512 点反而 26 µs | 待办（P1-2） |
 | Radix-4 慢于 Radix-2 | 1024 点 33.5 µs vs 19 µs（ReleaseFast），与 README 声称相反 | 待办（P1-1） |
 | f32 Bluestein 精度 | 65537 点纯音峰值误差 0.63，最大泄漏为 N 的 5.1e-4 | 已修（P0-3） |
-| 基准失效 | 所有尺寸共用同一全局上下文，实际都按 1024 点计时 | 待办（P2-1） |
+| 基准失效 | 所有尺寸共用同一全局上下文，实际都按 1024 点计时 | 已修（P2-1） |
 | CLI 读取 | `peekByte()` 不前进，整个输入是首字节重复 | 已修（P0-4） |
 
 P0 完成后：94/94 测试通过（Zig 0.16.0 与 0.17.1，Debug 与 ReleaseFast），新增测试覆盖输出契约、任意长度 IFFT、Bluestein f32 精度和 CLI 读取。
@@ -83,7 +83,7 @@ f32 每个复数 8 字节，f64 16 字节；f32 通常更快，大尺寸 Blueste
 
 - f32 与 f64 可以在同一程序里混用，泛型在编译期实例化。
 - `fft.Complex` 固定是 f64；要泛型请直接写 `std.math.Complex(T)`。
-- 迁移不会因为泛型本身变慢；实际差异以重构后的基准为准（当前基准不可信，见 P2-1）。
+- 迁移不会因为泛型本身变慢；实际差异以 ReleaseFast 基准为准（见 BenchLog.txt）。
 - 迁移后用 `zig build test` 验证；测试同时覆盖 f32/f64。
 
 ## 路线图
@@ -107,18 +107,19 @@ f32 每个复数 8 字节，f64 16 字节；f32 通常更快，大尺寸 Blueste
 - [ ] **P1-4（未完成）Plan/scratch API**。尝试过共享 N/2 twiddle 表的 Plan，4096/16384 点与 Bluestein 路径出现 5–75% 回退，已回退；留待 0.3.x 用 per-stage 缓存重新设计。
 - [x] **P1-5 实数输入打包**。N/2 点复数 FFT + O(N) 解缠；`fftR2C` 1024/4096/16384 从 31/189/837 µs 降到 10.5/51/308 µs，`fft()` 不再计算被丢弃的 magnitude。
 - [x] **P1-6 去掉虚假 SIMD/并行表述**。README 与模块注释不再声称 SIMD/并行；`fftParallelSIMD`/`fftHugeDataParallel` 改名为 `fftPow2Auto`/`fftLargeAuto`，`fftRadix*SIMD` 改为 `fftRadix*Unrolled`/`fftRadix4InPlace`。
+- [x] **P1-8（追加）2·4^k 混合拆分**。512/2048/8192… 拆成两个 N/2 Radix-4 FFT 再合并；512 点 in-place 6.7 µs，`fft()` 1024 点 8.6 µs、16384 点 172 µs。
 - [ ] **P1-7（可选，未做）小尺寸 comptime 特化**。64/128/256/512/1024 的常量 twiddle + 展开蝶形。
 
-验收：100/100 通过（Zig 0.16.0 与 0.17.1，Debug 与 ReleaseFast）。主路径目标除 `fft()` 1024 点 10.5 µs（目标 <10）外均达到；P1-3 只完成了任意长度回退优化，P1-4/P1-7 留待后续。
+验收：96/96 通过（Zig 0.16.0 与 0.17.1，Debug 与 ReleaseFast）。P1-8 完成后 `fft()` 1024 点为 8.6 µs；P1-3 只完成了任意长度回退优化，P1-4/P1-7 留待后续。
 
-### P2 — 0.4.0：基准、测试、文档
+### P2 — 0.3.1：基准、测试、文档
 
-- [ ] **P2-1 重写基准**。每个 benchmark 用独立上下文（不要共享全局 `size`）；数据在计时区外生成；对输出用 `doNotOptimizeAway`；warmup + 中位数；报告 ns/op、MSamples/s、Mflop/s；修正 ns→s 的 `/1e9` 和吞吐量单位。
-- [ ] **P2-2 性能测试与单元测试分离**。`zig build test` 只做正确性；计时循环移到独立的 step。（重复的两个 test step 已在 P0 合并为一个。）
-- [ ] **P2-3 CI**。`zig fmt --check` 改为阻断；构建 examples；加 ReleaseFast 测试；Zig 版本矩阵固定到已发布版本；基准可做 smoke；排查 `zig build test` 成功时仍打印 `failed command ... --listen=-` 的噪音。
-- [ ] **P2-4 文档对齐**。修正安装 URL/哈希、缺失的 `TEST_REPORT.md`、未接入构建的 examples、过时的 bench 输出示例；README 里的 “46/46”“5M”“Radix-4 快 60-64%”“SIMD/并行” 已在本轮清理。
-- [ ] **P2-5 死代码**。`twiddle.zig` 的表、`types.zig` 的 Vector、`normalize`/`calcMagnitude`/`checkFftInput` 要么接入，要么删除。
-- [ ] **P2-6 基准记录**。用重写后的 bench 重新生成 `BenchLog.txt`，并在 README 标注机器与优化模式。
+- [x] **P2-1 重写基准**。zbench `addParam` 为每个 (类型, 长度, 模式) 建独立 context；输入预生成、计时区只含 FFT；修正单位；输出 ns/op、MSamples/s、MFLOP/s；`--size` 不再重复注册。
+- [x] **P2-2 性能测试与单元测试分离**。删除 `src/fft/performance.zig`；`zig build test` 只做正确性（96 个用例，约 0.9 s）。
+- [x] **P2-3 CI**。`zig fmt --check` 阻断；构建 examples；Debug + ReleaseFast 测试；矩阵固定 0.16.0/0.17.1；0.17 跑 bench smoke 并上传输出。移除计时测试后 `failed command ... --listen=-` 噪音消失。
+- [ ] **P2-4 文档对齐**。剩余：修正安装 URL/哈希、缺失的 `TEST_REPORT.md`；README 的 bench 章节与 examples 已更新。
+- [ ] **P2-5 死代码**。`performance.zig` 已删除；剩余 `twiddle.zig` 的表、`types.zig` 的 Vector、`normalize`/`calcMagnitude`/`checkFftInput` 要么接入，要么删除。
+- [x] **P2-6 基准记录**。已用新 bench 重新生成 `BenchLog.txt`（32 个基准，f32/f64，64–16384）。
 
 ### P3 — 之后
 
@@ -127,7 +128,7 @@ f32 每个复数 8 字节，f64 16 字节；f32 通常更快，大尺寸 Blueste
 - [ ] 发布到 Zig 包索引，补 CHANGELOG 与示例构建步骤。
 - [ ] 评估 C ABI 导出（只读接口，不承诺跨版本稳定）。
 
-## 性能基线（0.2.0 → 0.3.0）
+## 性能基线（0.2.0 → 0.3.1）
 
 同一台机器、同一个 `std.heap.smp_allocator` 的独立探针（Zig 0.17.1，ReleaseFast，macOS；单次运行均值）。这不是严谨基准，zbench 重写仍在 P2。单位 µs。
 
@@ -147,6 +148,9 @@ f32 每个复数 8 字节，f64 16 字节；f32 通常更快，大尺寸 Blueste
 | `fftR2C` 4096 点 f64 | 189.0 | 51.43 | — |
 | `fftR2C` 16384 点 f64 | 837.4 | 308.00 | — |
 | Radix-4 vs Radix-2（1024） | 31.1 / 20.0（0.64×） | 12.3 / 19.6（1.60×） | R4 更快 ✓ |
+
+0.3.1 追加（zbench，ReleaseFast，f64）：`fft()` 1024/4096/16384 为 8.64/39.9/172.1 µs；
+in-place 512/2048/8192 为 6.48/30.7/130.7 µs。完整数据见 [BenchLog.txt](BenchLog.txt)。
 
 ## 工具链
 

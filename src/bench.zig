@@ -1,35 +1,104 @@
-//! FFT 基准测试工具 - 基于 zbench 模块
+//! FFT 基准测试工具 - 基于 zbench 0.14.x
 //!
-//! 使用 zbench 库对 FFT 各函数进行精确的基准测试，
-//! 支持多种数据大小、数据类型和算法变体。
+//! 每个 benchmark 使用独立的 context（尺寸、数据、模式），预分配和
+//! 数据生成都在计时区外完成。计时区只包含 FFT 调用本身（in-place 模式
+//! 保留一次 memcpy，用于恢复输入）。
 //!
 //! 用法:
-//!   zig build bench              # 运行所有基准测试
-//!   zig build bench -- --size=1024  # 指定 FFT 大小
-//!   zig build bench -- --type=f32   # 指定浮点类型
+//!   zig build bench -Doptimize=ReleaseFast
+//!   zig build bench -Doptimize=ReleaseFast -- --size=1024 --type=f64
+//!   zig build bench -Doptimize=ReleaseFast -- --with-dft --size=1024
 
 const std = @import("std");
 const fft = @import("fft.zig");
 const zbench = @import("zbench");
 
-// FFT 库版本（从 build.zig.zon 同步）
-const fft_version = "0.3.0";
+const fft_version = "0.3.1";
+const default_sizes = [_]usize{ 64, 256, 512, 1024, 2048, 4096, 8192, 16384 };
 
-/// 基准测试配置
-pub const BenchConfig = struct {
-    /// FFT 大小（必须是 2 的幂）
-    size: usize = 1024,
-    /// 浮点类型: "f32" 或 "f64" 或 "all"
+const BenchConfig = struct {
+    /// 指定时只测这个尺寸；否则跑 default_sizes。
+    size: ?usize = null,
     float_type: []const u8 = "all",
-    /// 是否测试 in-place 版本
     test_inplace: bool = true,
-    /// 是否测试 out-of-place 版本
     test_outofplace: bool = true,
-    /// 是否测试 DFT（慢速参考）
     test_dft: bool = false,
 };
 
-/// 解析命令行参数
+const Mode = enum { inplace, outofplace, dft };
+
+/// 一个 benchmark 的完整上下文；缓冲区在注册时准备好，`run` 不再分配输入。
+fn Case(comptime T: type) type {
+    return struct {
+        const Self = @This();
+        const Complex = std.math.Complex(T);
+
+        n: usize = 0,
+        mode: Mode = .inplace,
+        real_input: []T = &.{},
+        complex_input: []Complex = &.{},
+        work: []Complex = &.{},
+        output: []Complex = &.{},
+
+        fn init(self: *Self, allocator: std.mem.Allocator, n: usize, mode: Mode) !void {
+            self.n = n;
+            self.mode = mode;
+            var prng = std.Random.DefaultPrng.init(0x5EED + n);
+            const random = prng.random();
+
+            switch (mode) {
+                .inplace => {
+                    self.complex_input = try allocator.alloc(Complex, n);
+                    self.work = try allocator.alloc(Complex, n);
+                    for (self.complex_input) |*v| {
+                        v.* = .{
+                            .re = @floatCast(random.float(f64) * 2.0 - 1.0),
+                            .im = @floatCast(random.float(f64) * 2.0 - 1.0),
+                        };
+                    }
+                },
+                .outofplace => {
+                    self.real_input = try allocator.alloc(T, n);
+                    self.output = try allocator.alloc(Complex, n);
+                    for (self.real_input) |*v| {
+                        v.* = @floatCast(random.float(f64) * 2.0 - 1.0);
+                    }
+                },
+                .dft => {
+                    self.complex_input = try allocator.alloc(Complex, n);
+                    self.output = try allocator.alloc(Complex, n);
+                    for (self.complex_input) |*v| {
+                        v.* = .{
+                            .re = @floatCast(random.float(f64) * 2.0 - 1.0),
+                            .im = @floatCast(random.float(f64) * 2.0 - 1.0),
+                        };
+                    }
+                },
+            }
+        }
+
+        /// zbench 的计时入口。`allocator` 是 zbench 提供的（可追踪）分配器。
+        pub fn run(self: *Self, allocator: std.mem.Allocator) void {
+            switch (self.mode) {
+                .inplace => {
+                    // 计时区只多做一次恢复输入；不是数据生成。
+                    @memcpy(self.work, self.complex_input);
+                    fft.fftInPlace(T, allocator, self.work) catch @panic("FFT failed");
+                    std.mem.doNotOptimizeAway(self.work[0].re);
+                },
+                .outofplace => {
+                    fft.fft(T, allocator, self.real_input, self.output) catch @panic("FFT failed");
+                    std.mem.doNotOptimizeAway(self.output[0].re);
+                },
+                .dft => {
+                    fft.dft(T, self.complex_input, self.output);
+                    std.mem.doNotOptimizeAway(self.output[0].re);
+                },
+            }
+        }
+    };
+}
+
 fn parseArgs(io: std.Io, args_vec: std.process.Args.Vector, allocator: std.mem.Allocator) !BenchConfig {
     var config = BenchConfig{};
     var args = try std.process.Args.Iterator.initAllocator(
@@ -37,9 +106,7 @@ fn parseArgs(io: std.Io, args_vec: std.process.Args.Vector, allocator: std.mem.A
         allocator,
     );
     defer args.deinit();
-
-    // 跳过程序名
-    _ = args.next();
+    _ = args.next(); // 跳过程序名
 
     while (args.next()) |arg| {
         if (std.mem.startsWith(u8, arg, "--size=")) {
@@ -53,218 +120,124 @@ fn parseArgs(io: std.Io, args_vec: std.process.Args.Vector, allocator: std.mem.A
         } else if (std.mem.eql(u8, arg, "--with-dft")) {
             config.test_dft = true;
         } else if (std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h")) {
-            printHelp(io) catch {};
+            printHelp(io);
             std.process.exit(0);
+        } else {
+            std.debug.print("[警告] 未知参数: {s}\n", .{arg});
         }
     }
-
     return config;
 }
 
-fn printHelp(io: std.Io) !void {
-    const file: std.Io.File = .stdout();
-    var w = file.writerStreaming(io, &.{});
+fn printHelp(io: std.Io) void {
+    var buffer: [4096]u8 = undefined;
+    var w = std.Io.File.stdout().writerStreaming(io, &buffer);
     const writer: *std.Io.Writer = &w.interface;
-    try writer.print(
+    writer.print(
         \\FFT 基准测试工具
         \\
-        \\用法: zig build bench -- [选项]
+        \\用法: zig build bench -Doptimize=ReleaseFast -- [选项]
         \\
         \\选项:
-        \\  --size=N        FFT 大小（2 的幂，默认: 1024）
-        \\  --type=T        浮点类型: f32, f64 或 all（默认: all）
-        \\  --no-inplace    跳过 in-place FFT 测试
-        \\  --no-outofplace 跳过 out-of-place FFT 测试
-        \\  --with-dft      包含 DFT 参考测试（很慢）
-        \\  --help, -h      显示此帮助信息
+        \\  --size=N        只测这个尺寸（默认: 64,256,1024,4096,16384）
+        \\  --type=T        f32、f64 或 all（默认: all）
+        \\  --no-inplace    跳过 in-place FFT
+        \\  --no-outofplace 跳过 out-of-place FFT
+        \\  --with-dft      加入 DFT 参考（建议配合 --size 使用）
+        \\  --help, -h      显示帮助
         \\
-    , .{});
+    , .{}) catch {};
+    w.interface.flush() catch {};
 }
 
-/// 生成测试数据（实数信号）
-fn generateRealSignal(comptime T: type, allocator: std.mem.Allocator, size: usize) ![]T {
-    const data = try allocator.alloc(T, size);
-    for (0..size) |i| {
-        const t = @as(T, @floatFromInt(i)) / @as(T, @floatFromInt(size));
-        // 混合频率信号: 7Hz + 23Hz 正弦波 + 噪声
-        data[i] = @sin(2.0 * std.math.pi * @as(T, 7.0) * t) +
-            @as(T, 0.3) * @cos(2.0 * std.math.pi * @as(T, 23.0) * t) +
-            @as(T, 0.05) * @sin(2.0 * std.math.pi * @as(T, 101.0) * t);
+fn addCase(
+    comptime T: type,
+    bench: *zbench.Benchmark,
+    arena: std.mem.Allocator,
+    n: usize,
+    mode: Mode,
+) !void {
+    const Ctx = Case(T);
+    const ctx = try arena.create(Ctx);
+    try ctx.init(arena, n, mode);
+
+    const prefix: []const u8 = switch (mode) {
+        .inplace => "I",
+        .outofplace => "O",
+        .dft => "D",
+    };
+    const name = try std.fmt.allocPrint(arena, "{s} {s} {d}", .{ prefix, @typeName(T), n });
+    const bytes: usize = switch (mode) {
+        .inplace => n * @sizeOf(std.math.Complex(T)),
+        .outofplace => n * (@sizeOf(T) + @sizeOf(std.math.Complex(T))),
+        .dft => n * 2 * @sizeOf(std.math.Complex(T)),
+    };
+
+    switch (mode) {
+        .dft => try bench.addParam(name, @as(*const Ctx, ctx), .{
+            .iterations = 3,
+            .max_iterations = 10,
+            .bytes_per_run = bytes,
+            .items_per_run = n,
+        }),
+        else => try bench.addParam(name, @as(*const Ctx, ctx), .{
+            .bytes_per_run = bytes,
+            .items_per_run = n,
+        }),
     }
-    return data;
 }
 
-/// 生成复数测试数据
-fn generateComplexSignal(comptime T: type, allocator: std.mem.Allocator, size: usize) ![]std.math.Complex(T) {
-    const data = try allocator.alloc(std.math.Complex(T), size);
-    for (0..size) |i| {
-        const t = @as(T, @floatFromInt(i)) / @as(T, @floatFromInt(size));
-        data[i] = std.math.Complex(T){
-            .re = @sin(2.0 * std.math.pi * @as(T, 7.0) * t) + @as(T, 0.3) * @cos(2.0 * std.math.pi * @as(T, 23.0) * t),
-            .im = @cos(2.0 * std.math.pi * @as(T, 13.0) * t),
-        };
-    }
-    return data;
-}
-
-// ============================================================
-// 基准测试函数 - 使用 zbench 的 BenchFunc 签名 (fn(Allocator) void)
-// ============================================================
-
-/// f64 in-place FFT 基准测试
-fn benchFFTInPlaceF64(allocator: std.mem.Allocator) void {
-    const ctx = @as(*struct { size: usize }, @ptrCast(@alignCast(&bench_ctx_f64_inplace)));
-    const size = ctx.size;
-
-    // 生成测试数据
-    const data = generateComplexSignal(f64, allocator, size) catch @panic("OOM");
-    defer allocator.free(data);
-
-    // 复制一份用于测试
-    const buf = allocator.alloc(std.math.Complex(f64), size) catch @panic("OOM");
-    defer allocator.free(buf);
-    @memcpy(buf, data);
-
-    fft.fftInPlace(f64, allocator, buf) catch @panic("FFT failed");
-}
-
-/// f64 out-of-place FFT 基准测试
-fn benchFFTOutOfPlaceF64(allocator: std.mem.Allocator) void {
-    const ctx = @as(*struct { size: usize }, @ptrCast(@alignCast(&bench_ctx_f64_outofplace)));
-    const size = ctx.size;
-
-    const input = generateRealSignal(f64, allocator, size) catch @panic("OOM");
-    defer allocator.free(input);
-
-    const output = allocator.alloc(std.math.Complex(f64), size) catch @panic("OOM");
-    defer allocator.free(output);
-
-    fft.fft(f64, allocator, input, output) catch @panic("FFT failed");
-}
-
-/// f32 in-place FFT 基准测试
-fn benchFFTInPlaceF32(allocator: std.mem.Allocator) void {
-    const ctx = @as(*struct { size: usize }, @ptrCast(@alignCast(&bench_ctx_f32_inplace)));
-    const size = ctx.size;
-
-    const data = generateComplexSignal(f32, allocator, size) catch @panic("OOM");
-    defer allocator.free(data);
-
-    const buf = allocator.alloc(std.math.Complex(f32), size) catch @panic("OOM");
-    defer allocator.free(buf);
-    @memcpy(buf, data);
-
-    fft.fftInPlace(f32, allocator, buf) catch @panic("FFT failed");
-}
-
-/// f32 out-of-place FFT 基准测试
-fn benchFFTOutOfPlaceF32(allocator: std.mem.Allocator) void {
-    const ctx = @as(*struct { size: usize }, @ptrCast(@alignCast(&bench_ctx_f32_outofplace)));
-    const size = ctx.size;
-
-    const input = generateRealSignal(f32, allocator, size) catch @panic("OOM");
-    defer allocator.free(input);
-
-    const output = allocator.alloc(std.math.Complex(f32), size) catch @panic("OOM");
-    defer allocator.free(output);
-
-    fft.fft(f32, allocator, input, output) catch @panic("FFT failed");
-}
-
-/// DFT f64 基准测试（慢速参考）
-fn benchDFTF64(allocator: std.mem.Allocator) void {
-    const ctx = @as(*struct { size: usize }, @ptrCast(@alignCast(&bench_ctx_dft)));
-    const size = ctx.size;
-
-    const input = generateComplexSignal(f64, allocator, size) catch @panic("OOM");
-    defer allocator.free(input);
-
-    const output = allocator.alloc(std.math.Complex(f64), size) catch @panic("OOM");
-    defer allocator.free(output);
-
-    fft.dft(f64, input, output);
-}
-
-// 全局上下文变量（用于传递参数给 BenchFunc）
-var bench_ctx_f64_inplace: struct { size: usize } = .{ .size = 1024 };
-var bench_ctx_f64_outofplace: struct { size: usize } = .{ .size = 1024 };
-var bench_ctx_f32_inplace: struct { size: usize } = .{ .size = 1024 };
-var bench_ctx_f32_outofplace: struct { size: usize } = .{ .size = 1024 };
-var bench_ctx_dft: struct { size: usize } = .{ .size = 1024 };
-
-/// 注册所有基准测试到 zbench
-fn registerBenchmarks(bench: *zbench.Benchmark, config: BenchConfig) !void {
-    const allocator = bench.allocator;
-    const sizes = [_]usize{ 64, 256, 1024, 4096, 16384 };
-
-    // 根据配置决定测试哪些类型
+fn registerBenchmarks(
+    bench: *zbench.Benchmark,
+    arena: std.mem.Allocator,
+    config: BenchConfig,
+) !void {
     const test_f64 = std.mem.eql(u8, config.float_type, "f64") or std.mem.eql(u8, config.float_type, "all");
     const test_f32 = std.mem.eql(u8, config.float_type, "f32") or std.mem.eql(u8, config.float_type, "all");
+    if (!test_f64 and !test_f32) return error.InvalidFloatType;
 
-    // 多尺寸基准测试
-    for (sizes) |size| {
+    const sizes: []const usize = if (config.size) |s| &[_]usize{s} else &default_sizes;
+
+    for (sizes) |n| {
         if (test_f64) {
-            if (config.test_inplace) {
-                bench_ctx_f64_inplace.size = size;
-                const name = try std.fmt.allocPrint(allocator, "I f64 {d}", .{size});
-                try bench.add(name, benchFFTInPlaceF64, .{});
-            }
-            if (config.test_outofplace) {
-                bench_ctx_f64_outofplace.size = size;
-                const name = try std.fmt.allocPrint(allocator, "O f64 {d}", .{size});
-                try bench.add(name, benchFFTOutOfPlaceF64, .{});
-            }
+            if (config.test_inplace) try addCase(f64, bench, arena, n, .inplace);
+            if (config.test_outofplace) try addCase(f64, bench, arena, n, .outofplace);
         }
         if (test_f32) {
-            if (config.test_inplace) {
-                bench_ctx_f32_inplace.size = size;
-                const name = try std.fmt.allocPrint(allocator, "I f32 {d}", .{size});
-                try bench.add(name, benchFFTInPlaceF32, .{});
-            }
-            if (config.test_outofplace) {
-                bench_ctx_f32_outofplace.size = size;
-                const name = try std.fmt.allocPrint(allocator, "O f32 {d}", .{size});
-                try bench.add(name, benchFFTOutOfPlaceF32, .{});
-            }
+            if (config.test_inplace) try addCase(f32, bench, arena, n, .inplace);
+            if (config.test_outofplace) try addCase(f32, bench, arena, n, .outofplace);
         }
     }
 
-    // 单尺寸详细测试
-    if (test_f64) {
-        if (config.test_inplace) {
-            bench_ctx_f64_inplace.size = config.size;
-            const name = try std.fmt.allocPrint(allocator, "I f64 {d}", .{config.size});
-            try bench.add(name, benchFFTInPlaceF64, .{ .iterations = 100, .max_iterations = 500 });
-        }
-        if (config.test_outofplace) {
-            bench_ctx_f64_outofplace.size = config.size;
-            const name = try std.fmt.allocPrint(allocator, "O f64 {d}", .{config.size});
-            try bench.add(name, benchFFTOutOfPlaceF64, .{ .iterations = 100, .max_iterations = 500 });
-        }
-        if (config.test_dft) {
-            bench_ctx_dft.size = config.size;
-            const name = try std.fmt.allocPrint(allocator, "DFT {d}", .{config.size});
-            try bench.add(name, benchDFTF64, .{ .iterations = 3, .max_iterations = 10 });
-        }
-    }
-
-    if (test_f32) {
-        if (config.test_inplace) {
-            bench_ctx_f32_inplace.size = config.size;
-            const name = try std.fmt.allocPrint(allocator, "I f32 {d}", .{config.size});
-            try bench.add(name, benchFFTInPlaceF32, .{ .iterations = 100, .max_iterations = 500 });
-        }
-        if (config.test_outofplace) {
-            bench_ctx_f32_outofplace.size = config.size;
-            const name = try std.fmt.allocPrint(allocator, "O f32 {d}", .{config.size});
-            try bench.add(name, benchFFTOutOfPlaceF32, .{ .iterations = 100, .max_iterations = 500 });
-        }
+    if (config.test_dft) {
+        const dft_size = config.size orelse 1024;
+        if (test_f64) try addCase(f64, bench, arena, dft_size, .dft);
     }
 }
 
-// ============================================================
-// 主入口
-// ============================================================
+fn printMetrics(io: std.Io, file: std.Io.File, result: zbench.Result) void {
+    const n = result.items_per_run orelse return;
+    const timings = result.readings.timings_ns;
+    if (timings.len == 0) return;
+
+    var total: u64 = 0;
+    for (timings) |t| total += t;
+    const mean_ns = @as(f64, @floatFromInt(total)) / @as(f64, @floatFromInt(timings.len));
+    if (mean_ns <= 0.0) return;
+
+    const n_f = @as(f64, @floatFromInt(n));
+    const msamples = n_f / mean_ns * 1000.0;
+    const is_dft = std.mem.startsWith(u8, result.name, "D ");
+    const flops = if (is_dft) 8.0 * n_f * n_f else 5.0 * n_f * @log2(n_f);
+    const mflops = flops / mean_ns * 1000.0;
+
+    var buffer: [256]u8 = undefined;
+    var w = file.writerStreaming(io, &buffer);
+    w.interface.print("             -> {d:.2} ns/op, {d:.3} MSamples/s, {d:.1} MFLOP/s\n", .{
+        mean_ns, msamples, mflops,
+    }) catch {};
+    w.interface.flush() catch {};
+}
 
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
@@ -274,7 +247,6 @@ pub fn main(init: std.process.Init) !void {
 
     const config = try parseArgs(io, init.minimal.args.vector, init.gpa);
 
-    // 获取当前日期时间
     const now_ts = std.Io.Timestamp.now(io, .real);
     const epoch_seconds: i64 = @intCast(@divTrunc(now_ts.nanoseconds, @as(i96, @intCast(std.time.ns_per_s))));
     const epoch_day = std.time.epoch.EpochSeconds{ .secs = @intCast(epoch_seconds) };
@@ -282,15 +254,12 @@ pub fn main(init: std.process.Init) !void {
     const month_and_day = year_and_day.calculateMonthDay();
     const day_seconds = epoch_day.getDaySeconds();
 
-    // 获取系统信息（CPU、OS等）
     const sysinfo = zbench.getSystemInfo() catch |err| blk: {
         writer.print("[警告] 无法获取系统信息: {}\n", .{err}) catch {};
         break :blk null;
     };
 
-    // 获取编译优化模式
-    const optimize_mode = @import("builtin").mode;
-    const mode_str = switch (optimize_mode) {
+    const mode_str = switch (@import("builtin").mode) {
         .Debug => "Debug",
         .ReleaseSafe => "ReleaseSafe",
         .ReleaseFast => "ReleaseFast",
@@ -299,17 +268,16 @@ pub fn main(init: std.process.Init) !void {
 
     writer.print(
         \\╔══════════════════════════════════════════╗
-        \\║      FFT 基准测试工具 (zbench)           ║
+        \\║      FFT 基准测试工具 (zbench 0.14)      ║
         \\╚══════════════════════════════════════════╝
-        \\ I: In-Place
-        \\ O: Out-of-Place
+        \\ I: In-Place   O: Out-of-Place   D: DFT reference
         \\
         \\测试时间: {d:0>4}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}:{d:0>2}
         \\优化模式: {s}
         \\FFT 版本: {s}
         \\
         \\配置:
-        \\  FFT 大小: {d}
+        \\  FFT 大小: {s}
         \\  浮点类型: {s}
         \\  In-Place: {s}
         \\  Out-of-Place: {s}
@@ -324,14 +292,13 @@ pub fn main(init: std.process.Init) !void {
         day_seconds.getSecondsIntoMinute(),
         mode_str,
         fft_version,
-        config.size,
+        if (config.size) |s| try std.fmt.allocPrint(init.gpa, "{d}", .{s}) else "default list",
         config.float_type,
         if (config.test_inplace) "yes" else "no",
         if (config.test_outofplace) "yes" else "no",
         if (config.test_dft) "yes" else "no",
     }) catch {};
 
-    // 打印系统信息
     if (sysinfo) |info| {
         writer.print(
             \\
@@ -341,31 +308,29 @@ pub fn main(init: std.process.Init) !void {
             \\  核心数:   {d}
             \\  内存:     {Bi:.3}
             \\
-        , .{
-            info.platform,
-            info.cpu,
-            info.cpu_cores,
-            info.memory_total,
-        }) catch {};
+        , .{ info.platform, info.cpu, info.cpu_cores, info.memory_total }) catch {};
     }
 
-    // 初始化 zbench
+    var arena = std.heap.ArenaAllocator.init(init.gpa);
+    defer arena.deinit();
+
     var bench = zbench.Benchmark.init(init.gpa, .{});
     defer bench.deinit();
 
-    // 注册所有基准测试
-    try registerBenchmarks(&bench, config);
+    try registerBenchmarks(&bench, arena.allocator(), config);
+    try writer.print("共 {d} 个基准测试\n\n", .{bench.benchmarks.items.len});
 
-    writer.print("\n", .{}) catch {};
-    writer.print("共 {d} 个基准测试\n\n", .{bench.benchmarks.items.len}) catch {};
+    try zbench.prettyPrintHeader(io, stdout, bench.max_name_len);
 
-    // 运行基准测试
-    try bench.run(io, stdout);
+    var iterator = try bench.iterator();
+    while (try iterator.next(io)) |step| switch (step) {
+        .progress => {},
+        .result => |result| {
+            defer result.deinit();
+            try result.prettyPrint(io, stdout, bench.max_name_len);
+            printMetrics(io, stdout, result);
+        },
+    };
 
-    // 释放 benchmark 名称（zbench 只保存引用，不拥有所有权）
-    for (bench.benchmarks.items) |item| {
-        bench.allocator.free(item.name);
-    }
-
-    writer.print("\n基准测试完成！\n", .{}) catch {};
+    try writer.print("\n基准测试完成！\n", .{});
 }

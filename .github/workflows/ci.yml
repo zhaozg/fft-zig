@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        zig-version: ['0.16.0', '0.17.0-dev.1933+e19a73c2d']
+        zig-version: ['0.16.0', '0.17.1']
 
     steps:
     - uses: actions/checkout@v4
@@ -24,26 +24,32 @@ jobs:
     - name: Verify Zig installation
       run: zig version
 
+    - name: Check formatting
+      run: zig fmt --check build.zig src/ examples/
+
     - name: Build project
       run: zig build
 
-    - name: Run build tests
+    - name: Build examples
+      run: zig build examples
+
+    - name: Run tests (Debug)
       run: zig build test
 
-    - name: Check code format
-      continue-on-error: true
-      run: |
-        if zig fmt --check build.zig src/; then
-          echo "✅ Code formatting check passed"
-        else
-          echo "⚠️ Code formatting issues found, but not failing CI"
-          echo "Run 'zig fmt build.zig src/' to fix formatting"
-        fi
+    - name: Run tests (ReleaseFast)
+      run: zig build test -Doptimize=ReleaseFast
 
-    - name: Upload performance data
+    - name: Bench smoke (0.17.x only)
+      if: matrix.zig-version == '0.17.1'
+      run: |
+        set -o pipefail
+        zig build bench -Doptimize=ReleaseFast -Dbench-size=1024 -Dbench-type=f64 \
+          | tee bench-smoke.txt
+
+    - name: Upload bench smoke output
+      if: matrix.zig-version == '0.17.1' && always()
       uses: actions/upload-artifact@v4
-      if: always()
       with:
-        name: performance-data-${{ matrix.zig-version }}-${{ github.sha }}
-        path: .performance-data/
-        retention-days: 90
+        name: bench-smoke-${{ matrix.zig-version }}-${{ github.sha }}
+        path: bench-smoke.txt
+        retention-days: 30

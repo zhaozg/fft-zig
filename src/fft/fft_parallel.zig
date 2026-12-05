@@ -7,6 +7,7 @@ const std = @import("std");
 const fft_radix2 = @import("fft_radix2.zig");
 const fft_radix4 = @import("fft_radix4.zig");
 const fft_mixed = @import("fft_mixed.zig");
+const fft_radix2split = @import("fft_radix2split.zig");
 const fft_utils = @import("utils.zig");
 
 pub const PARALLEL_THRESHOLD = 16384;
@@ -17,6 +18,8 @@ pub const Error = error{ InvalidSize, OutOfMemory };
 pub fn fftPow2Auto(comptime T: type, allocator: std.mem.Allocator, data: []std.math.Complex(T)) Error!void {
     if (fft_utils.isPowerOfFour(data.len)) {
         try fft_radix4.fftRadix4InPlace(T, allocator, data);
+    } else if (data.len >= fft_radix2split.THRESHOLD) {
+        try fft_radix2split.fftSplitInPlace(T, allocator, data);
     } else {
         try fft_radix2.fftRadix2Unrolled(T, data);
     }
@@ -27,7 +30,11 @@ pub fn fftLargeAuto(comptime T: type, allocator: std.mem.Allocator, data: []std.
     if (fft_utils.isPowerOfFour(n)) {
         try fft_radix4.fftRadix4InPlace(T, allocator, data);
     } else if (fft_utils.isPowerOfTwo(n)) {
-        try fft_radix2.fftRadix2Unrolled(T, data);
+        if (n >= fft_radix2split.THRESHOLD) {
+            try fft_radix2split.fftSplitInPlace(T, allocator, data);
+        } else {
+            try fft_radix2.fftRadix2Unrolled(T, data);
+        }
     } else {
         try fft_mixed.fftMixedRadix(T, allocator, data);
     }
