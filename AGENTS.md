@@ -93,6 +93,8 @@ zig build -Dtarget=aarch64-macos
   当前 SIMD 只用于批量 pow4 的 4-lane 路径。
 - 小尺寸优先让用户用 `Plan`：64/128/256 的 Plan 为 0.32/0.73/1.55 µs，已接近
   FFTW；comptime 固定内核的收益主要是省一次性 twiddle 构建，暂不实现。
+- 大 N 线程池已验证收益不足（最好 1.17×），不要重复接入；除非新硬件/新
+  six-step 实现给出 ≥1.3× 且有跨平台线程测试。
 
 ## 测试规则
 

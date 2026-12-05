@@ -73,10 +73,10 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 
 先补外部 baseline，再决定优化方向；没有基准数据不写“更快”。
 
-- [x] **外部对比**：FFTW 3.3.10 单线程对比已写入 [PERFORMANCE.md](PERFORMANCE.md)：2 的幂慢 1.6–2.7×，非 2 幂慢 9–10×。
+- [x] **外部对比**：当时用 FFTW 3.3.10 单线程（2 的幂慢 1.6–2.7×，非 2 幂慢 9–10×）；最新 3.3.11 数据见 [PERFORMANCE.md](PERFORMANCE.md)。
 - [x] **Plan 覆盖任意长度**：Bluestein 缓存 chirp/`FFT(b)`（素数长度 1.8–2.3×）；混合基缓存输出 scratch（收益接近 1×）。
 - [x] **SIMD 可行性（评估完成，不采用）**：SoA/`@Vector(4)` 原型在 64–4096 点比 AoS 慢 0.55–0.88×；数据搬运成本高于向量蝶形收益。
-- [ ] **大 N 并行**：当前单线程 FFTW 基线已记录；线程池带来的 allocator/Plan 语义变化留到后续评估。
+- [x] **大 N 并行**：0.6.x 评估完成（4-worker pool 最好 1.17×），未接入。
 - [x] **小尺寸 comptime 特化（评估完成：不实现）**。Plan 下 64/128/256 为 0.320/0.731/1.548 µs，已接近或超过 FFTW；一次性 `fftInPlace` 的差距主要来自每次建 twiddle，而 Plan 已消除。固定表只能省这部分，收益小、代码体积和维护成本高。
 
 验收：BenchLog 给出前后数据；无性能回退；105+ 测试全绿。
@@ -96,7 +96,7 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 - [x] 混合基 codelet：comptime 因子根 + `m==1` 路径；1000/1200 从 9–10× 缩小到约 3.0–4.6×（FFTW 3.3.11）。
 - [x] SoA + `@Vector` Radix-4：原型比 AoS 慢 0.55–0.88×，不替换。
 - [x] 批量 pow4 4-lane SIMD：4 个独立变换并行，1.4–1.9×；64–1024 点、≥4 块启用。
-- [ ] 大 N 线程池：注意 allocator/Plan 线程安全，先以 `ThreadPool` 外部并行验证。
+- [x] 大 N 线程池（评估完成：不接入）：4-worker pool 在 262144/1048576 点仅 1.17/1.12×，spawn/stage 更差；低于 1.3× 阈值，不发布 0.6.2。
 - [ ] 包索引与发布：补发布账号/密钥后提交。
 
 ### 1.0（优先级 P3）
