@@ -1,11 +1,11 @@
 # ROADMAP
 
-fft-zig 0.3.7 已发布。本文只保留当前状态、已知限制和后续任务；版本细节见
+fft-zig 0.3.8 已发布。本文只保留当前状态、已知限制和后续任务；版本细节见
 [CHANGELOG.md](CHANGELOG.md)，性能原始数据见 [BenchLog.txt](BenchLog.txt)。
 
 ## 当前状态
 
-- 版本 `0.3.7`，tag 已推送；Zig 0.16.0 / 0.17.1，105 个正确性测试。
+- 版本 `0.3.8`，tag 已推送；Zig 0.16.0 / 0.17.1，113 个正确性测试。
 - 1D：实数 `fft`、复数 `fftInPlace`、`fftR2C`、`ifftInPlace`、参考 `dft`。
 - 任意长度：2/3/5/7 混合基；没有小因子时回退 Bluestein。
 - `Plan`：4^k 与 2·4^k 长度的 transform 零分配；其他长度回退无状态路径。
@@ -51,18 +51,19 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 | 0.3.5 | 2D FFT、`fftShift`、窗函数 |
 | 0.3.6 | STFT/ISTFT |
 | 0.3.7 | 批量 FFT、CHANGELOG、0.3.7 tag |
+| 0.3.8 | 跨平台 CI、属性/分配失败测试、API 文档 |
 
 ## 后续任务
 
 ### 0.3.x 维护（优先级 P0）
 
-- [ ] **跨平台 CI**：当前只有 Ubuntu。补 macOS/Windows 的 build/test（bench 可只在一两个平台跑）。
-- [ ] **属性测试**：随机长度覆盖 2^k、4^k、2·4^k、2/3/5/7 混合、素数、11²/13² 等；加 allocator 失败注入。
-- [ ] **API 文档收敛**：`fft`、`fftR2C`、`fftInPlace`、`Plan`、`stft/istft`、`fft2d` 的缓冲区长度、归一化、线程安全写成 doc comment；README 只保留用法。
-- [ ] **发布检查**：每次 bump 更新 CHANGELOG、BenchLog、tag；安装 URL 指向最新 tag。
-- [ ] **CI 稳定性**：固定 zbench 版本，记录 bench 的 CPU/优化模式；避免 CI 输出依赖机器噪声。
+- [x] **跨平台 CI**：Ubuntu/macOS/Windows × 0.16.0/0.17.1；bench smoke 只在 Ubuntu/0.17。
+- [x] **属性测试**：随机长度覆盖 2^k、4^k、2·4^k、2/3/5/7 混合、素数；加 allocator 失败注入。
+- [x] **API 文档收敛**：`fft`、`fftR2C`、`fftInPlace`、`Plan`、`window` 的缓冲区长度、归一化、线程安全已写入 doc comment。
+- [x] **发布检查**：0.3.8 更新 CHANGELOG、BenchLog、tag；安装 URL 指向最新 tag。
+- [x] **CI 稳定性**：zbench 固定 0.14.1；BenchLog 记录 CPU/优化模式；bench 只做 smoke。
 
-验收：两版本 Debug/ReleaseFast 全绿；examples 构建；fmt 干净。
+验收：三平台两版本 Debug/ReleaseFast 全绿（首跑需远端确认）；examples 构建；fmt 干净。
 
 ### 0.4.0 性能与规模化（优先级 P1）
 

@@ -110,7 +110,8 @@ fn erfc(x: f64) f64 {
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const allocator = std.heap.page_allocator;
-    var args = std.process.Args.iterate(init.minimal.args);
+    var args = try std.process.Args.Iterator.initAllocator(init.minimal.args, allocator);
+    defer args.deinit();
     _ = args.next(); // 跳过程序名
 
     const filename = args.next() orelse {

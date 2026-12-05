@@ -11,6 +11,8 @@ const Complex = std.math.Complex;
 
 pub const Error = error{ InvalidSize, BufferSizeMismatch, OutOfMemory };
 
+/// 实数到复数 FFT。`output` 为交织的 re/im，至少 `2*(n/2+1)` 个 T；
+/// `magnitude` 至少 `n/2+1`。只写前 `n/2+1` 个 bin，正向不归一化。
 pub fn fftR2C(comptime T: type, allocator: std.mem.Allocator, input: []const T, output: []T, magnitude: []T) Error!void {
     const out_len = input.len / 2 + 1;
     if (output.len < 2 * out_len) return error.BufferSizeMismatch;

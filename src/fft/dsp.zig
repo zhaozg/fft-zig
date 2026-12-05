@@ -14,6 +14,7 @@ pub const Error = error{ InvalidSize, BufferSizeMismatch, OutOfMemory };
 /// 对称窗（分母 n-1，与 NumPy/MATLAB 默认一致）。
 pub const Window = enum { rectangular, hann, hamming, blackman };
 
+/// 填充对称窗（分母 n-1，与 NumPy/MATLAB 默认一致）。n=1 时值为 1。
 pub fn window(comptime T: type, kind: Window, out: []T) void {
     const n = out.len;
     if (n == 0) return;

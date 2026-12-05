@@ -2,6 +2,12 @@
 
 本文件记录 fft-zig 的发布版本。0.x 阶段允许破坏性变更。
 
+## 0.3.8
+
+- CI matrix 扩到 Ubuntu/macOS/Windows，Debug + ReleaseFast。
+- 新增随机长度属性测试与 allocator 失败注入测试（共 113 个用例）。
+- 补全 `fft`/`fftR2C`/`fftInPlace`/`Plan`/`window` 等公开 API 的文档契约。
+
 ## 0.3.7
 
 - 新增 `fftBatch` / `ifftBatch`，一次处理多个等长复数 FFT；内部复用 `Plan`。

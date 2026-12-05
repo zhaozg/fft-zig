@@ -56,5 +56,6 @@ test {
     _ = @import("fft/dsp.zig");
     _ = @import("fft/validation.zig");
     _ = @import("fft/edge_cases.zig");
+    _ = @import("fft/property_tests.zig");
     _ = @import("main.zig");
 }

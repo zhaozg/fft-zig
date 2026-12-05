@@ -25,6 +25,7 @@ pub fn Plan(comptime T: type) type {
         odd: []Complex(T) = &.{},
         combine: []Complex(T) = &.{},
 
+        /// 为固定长度 n 预分配 twiddle/scratch；n=0 返回 InvalidSize。
         pub fn init(allocator: std.mem.Allocator, n: usize) Error!Self {
             if (n == 0) return error.InvalidSize;
 
@@ -75,6 +76,7 @@ pub fn Plan(comptime T: type) type {
             };
         }
 
+        /// 释放 Plan 持有的全部缓冲区。
         pub fn deinit(self: *Self) void {
             if (self.radix4) |*plan| plan.deinit();
             if (self.even.len > 0) self.allocator.free(self.even);
@@ -83,6 +85,7 @@ pub fn Plan(comptime T: type) type {
             self.* = undefined;
         }
 
+        /// 原地变换；data.len 必须等于 init 时的 n。Plan 持有 scratch，不可重入。
         pub fn transform(self: *Self, data: []Complex(T)) Error!void {
             if (data.len != self.n) return error.InvalidSize;
 

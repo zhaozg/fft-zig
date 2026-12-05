@@ -13,7 +13,8 @@ pub const UNROLLED_THRESHOLD = 64;
 pub const RADIX4_THRESHOLD = 256;
 pub const SPLIT_THRESHOLD = 512;
 
-/// 泛型就地 FFT：按长度选择 Radix-2/4、Bluestein 或小尺寸 DFT。
+/// 原地复数 FFT。按长度选择 Radix-2/4、2·4^k 拆分、2/3/5/7 混合基或 Bluestein。
+/// 正向变换不做归一化；n=0/1 为 no-op。
 pub fn fftInPlace(comptime T: type, allocator: std.mem.Allocator, data: []std.math.Complex(T)) error{ InvalidSize, OutOfMemory }!void {
     const n = data.len;
     if (n >= HUGE_DATA_THRESHOLD) {
