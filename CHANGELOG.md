@@ -2,6 +2,13 @@
 
 本文件记录 fft-zig 的发布版本。0.x 阶段允许破坏性变更。
 
+## 0.7.1
+
+- 新增 `RealPlan.powerSpectrumBatch`：4 帧 4-lane；512 点约 1.76×，400 点
+  回退单帧。首次调用惰性建立批量缓冲，之后每批零分配。
+- 512 单帧 SIMD/radix-8 评估后不合并；批量 4-lane 作为当前路径。
+- 130 → 132 个测试；`zig build test` 两版本通过。
+
 ## 0.7.0
 
 - 新增 `RealPlan(T)`：复用 N/2 打包 Plan、帧缓冲和谱缓冲，`powerSpectrum`

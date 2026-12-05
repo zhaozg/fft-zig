@@ -1,12 +1,12 @@
 # ROADMAP
 
-fft-zig 0.7.0 已发布。当前状态、限制和后续任务如下；版本细节见
+fft-zig 0.7.1 已发布。当前状态、限制和后续任务如下；版本细节见
 [CHANGELOG.md](CHANGELOG.md)，基准见 [BenchLog.txt](BenchLog.txt)，FFTW 对比见
 [PERFORMANCE.md](PERFORMANCE.md)。
 
 ## 当前状态
 
-- 版本 `0.7.0`，tag 已推送；Zig 0.16.0 / 0.17.1，130 个正确性测试。
+- 版本 `0.7.1`，tag 已推送；Zig 0.16.0 / 0.17.1，132 个正确性测试。
 - 1D：实数 `fft`、复数 `fftInPlace`、`fftR2C`、`ifftInPlace`、参考 `dft`。
 - 任意长度：2/3/5/7 混合基；没有小因子时回退 Bluestein。
 - `Plan`：4^k、2·4^k、Bluestein、混合基；前两者与 Bluestein 的 transform 零分配。
@@ -57,6 +57,7 @@ fft-zig 0.7.0 已发布。当前状态、限制和后续任务如下；版本细
 | 0.6.1 | 批量 pow4 4-lane SIMD（1.4–1.9×） |
 | 0.6.2 | 包导出 `module("fft")`、zBench lazy dependency |
 | 0.7.0 | `RealPlan`、512 纯 Zig 实数 FFT、无 vDSP、线程语义文档 |
+| 0.7.1 | `RealPlan.powerSpectrumBatch` 4 帧 4-lane；512 批量 1.76× |
 
 已评估但不接入：
 
@@ -87,8 +88,8 @@ fft-zig 0.7.0 已发布。当前状态、限制和后续任务如下；版本细
 
 ### 0.7.x 维护（P0）
 
-- [ ] `RealPlan.powerSpectrumBatch`：4 帧 4-lane，验证 1.4–1.9×。
-- [ ] 512 单帧 SIMD / radix-8 可行性；只有稳定收益才合并。
+- [x] `RealPlan.powerSpectrumBatch`：4 帧 4-lane；512 点 1.76×，400 点回退 1.00×。
+- [x] 512 单帧 SIMD / radix-8 可行性：固定 256 仅快 2%，SoA 为负收益；不合并，批量 4-lane 是当前路径。
 
 ### 0.8.0 （P1）
 

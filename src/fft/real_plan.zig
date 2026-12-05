@@ -6,6 +6,8 @@
 const std = @import("std");
 const fft_plan = @import("plan.zig");
 const fft_r2c = @import("fft_r2c.zig");
+const fft_utils = @import("utils.zig");
+const batch_simd = @import("batch_simd.zig");
 
 const Complex = std.math.Complex;
 
@@ -25,6 +27,8 @@ pub fn RealPlan(comptime T: type) type {
         frame: []T,
         packed_buf: []Complex(T),
         untangle_tw: []Complex(T),
+        batch_plan: ?batch_simd.Batch4Plan(T) = null,
+        batch_packed: []Complex(T) = &.{},
 
         /// 初始化固定长度 n 的实数 FFT Plan。n>=1。
         pub fn init(allocator: std.mem.Allocator, n: usize) Error!Self {
@@ -69,6 +73,8 @@ pub fn RealPlan(comptime T: type) type {
             self.allocator.free(self.frame);
             self.allocator.free(self.packed_buf);
             if (self.untangle_tw.len > 0) self.allocator.free(self.untangle_tw);
+            if (self.batch_plan) |*bp| bp.deinit();
+            if (self.batch_packed.len > 0) self.allocator.free(self.batch_packed);
             self.* = undefined;
         }
 
@@ -76,6 +82,99 @@ pub fn RealPlan(comptime T: type) type {
             if (input.len > self.n) return error.InvalidSize;
             @memcpy(self.frame[0..input.len], input);
             @memset(self.frame[input.len..], @as(T, 0.0));
+        }
+
+        /// 一次处理 4 帧；偶数 n 且 n/2 是 4 的幂时走 4-lane SIMD。
+        /// 首次调用会建立批量缓冲；之后每批零分配。
+        pub fn powerSpectrumBatch(
+            self: *Self,
+            inputs: [4][]const T,
+            out: []T,
+            mode: SpectrumMode,
+        ) Error!void {
+            if (out.len < 4 * self.bins) return error.BufferSizeMismatch;
+
+            if (!self.even or !fft_utils.isPowerOfFour(self.n / 2)) {
+                for (0..4) |f| {
+                    try self.powerSpectrum(inputs[f], out[f * self.bins .. (f + 1) * self.bins], mode);
+                }
+                return;
+            }
+
+            const m = self.n / 2;
+            if (self.batch_plan == null) {
+                var bp = try batch_simd.Batch4Plan(T).init(self.allocator, m);
+                errdefer bp.deinit();
+                const batch_buf = try self.allocator.alloc(Complex(T), 4 * m);
+                errdefer self.allocator.free(batch_buf);
+                self.batch_plan = bp;
+                self.batch_packed = batch_buf;
+            }
+
+            for (0..4) |f| {
+                const src = inputs[f];
+                for (0..m) |k| {
+                    const even_i = 2 * k;
+                    const odd_i = even_i + 1;
+                    self.batch_packed[f * m + k] = Complex(T){
+                        .re = if (even_i < src.len) src[even_i] else @as(T, 0.0),
+                        .im = if (odd_i < src.len) src[odd_i] else @as(T, 0.0),
+                    };
+                }
+            }
+
+            try self.batch_plan.?.transformLanes(self.batch_packed);
+            if (mode == .power) {
+                self.untangleBatch(out, true);
+            } else {
+                self.untangleBatch(out, false);
+            }
+        }
+
+        fn storeBatch(
+            comptime power: bool,
+            out: []T,
+            bins: usize,
+            k: usize,
+            r: @Vector(4, T),
+            i: @Vector(4, T),
+        ) void {
+            const p = r * r + i * i;
+            inline for (0..4) |f| {
+                out[f * bins + k] = if (power) p[f] else @sqrt(p[f]);
+            }
+        }
+
+        fn untangleBatch(self: *Self, out: []T, comptime power: bool) void {
+            const L = @Vector(4, T);
+            const m = self.n / 2;
+            const re = self.batch_plan.?.re;
+            const im = self.batch_plan.?.im;
+            const zero: L = @splat(@as(T, 0.0));
+
+            storeBatch(power, out, self.bins, 0, re[0] + im[0], zero);
+            storeBatch(power, out, self.bins, m, re[0] - im[0], zero);
+
+            const half: L = @splat(@as(T, 0.5));
+            for (1..m) |k| {
+                const a_r = re[k];
+                const a_i = im[k];
+                const b_r = re[m - k];
+                const b_i = im[m - k];
+
+                const e_r = (a_r + b_r) * half;
+                const e_i = (a_i - b_i) * half;
+                const d_r = (a_r - b_r) * half;
+                const d_i = (a_i + b_i) * half;
+                const o_r = d_i;
+                const o_i = -d_r;
+
+                const wr: L = @splat(self.untangle_tw[k].re);
+                const wi: L = @splat(self.untangle_tw[k].im);
+                const y_r = e_r + wr * o_r - wi * o_i;
+                const y_i = e_i + wr * o_i + wi * o_r;
+                storeBatch(power, out, self.bins, k, y_r, y_i);
+            }
         }
 
         fn store(out: []T, k: usize, z: Complex(T), mode: SpectrumMode) void {
@@ -171,6 +270,56 @@ fn testRealPlanGeneric(comptime T: type, n: usize) !void {
         const expected = out_ref[k] * out_ref[k];
         try expectApproxEqAbs(expected, out[k], @abs(expected) * rel + scale * scale);
     }
+}
+
+fn testRealPlanBatchGeneric(comptime T: type, n: usize) !void {
+    const allocator = std.testing.allocator;
+    const bins = n / 2 + 1;
+    const frames = try allocator.alloc(T, 4 * n);
+    defer allocator.free(frames);
+    const out_batch = try allocator.alloc(T, 4 * bins);
+    defer allocator.free(out_batch);
+    const out_single = try allocator.alloc(T, bins);
+    defer allocator.free(out_single);
+
+    var prng = std.Random.DefaultPrng.init(0xB47C + n);
+    const random = prng.random();
+    for (frames) |*v| v.* = @floatCast(random.float(f64) * 2.0 - 1.0);
+
+    var inputs: [4][]const T = undefined;
+    for (0..4) |f| inputs[f] = frames[f * n .. (f + 1) * n];
+
+    var rp = try RealPlan(T).init(allocator, n);
+    defer rp.deinit();
+
+    try rp.powerSpectrumBatch(inputs, out_batch, .magnitude);
+    const tol: T = if (T == f32) @as(T, 1e-4) else @as(T, 1e-10);
+    const scale = tol * @as(T, @floatFromInt(n));
+    for (0..4) |f| {
+        try rp.powerSpectrum(inputs[f], out_single, .magnitude);
+        for (0..bins) |k| {
+            try expectApproxEqAbs(out_single[k], out_batch[f * bins + k], scale);
+        }
+    }
+
+    try rp.powerSpectrumBatch(inputs, out_batch, .power);
+    const rel: T = if (T == f32) @as(T, 1e-4) else @as(T, 1e-10);
+    for (0..4) |f| {
+        try rp.powerSpectrum(inputs[f], out_single, .power);
+        for (0..bins) |k| {
+            const expected = out_single[k];
+            try expectApproxEqAbs(expected, out_batch[f * bins + k], @abs(expected) * rel + scale * scale);
+        }
+    }
+}
+
+test "RealPlan batch matches single f32" {
+    try testRealPlanBatchGeneric(f32, 400);
+    try testRealPlanBatchGeneric(f32, 512);
+}
+test "RealPlan batch matches single f64" {
+    try testRealPlanBatchGeneric(f64, 400);
+    try testRealPlanBatchGeneric(f64, 512);
 }
 
 test "RealPlan matches fftR2C f32" {

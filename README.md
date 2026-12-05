@@ -14,7 +14,7 @@ Zig FFT（快速傅里叶变换）实现，编译期泛型 `f32`/`f64`，支持�
 ### 安装
 
 ```bash
-zig fetch --save https://github.com/zhaozg/fft-zig/archive/refs/tags/0.7.0.tar.gz
+zig fetch --save https://github.com/zhaozg/fft-zig/archive/refs/tags/0.7.1.tar.gz
 ```
 
 `zig fetch` 会把 `fft` 依赖的 URL 和 hash 写进 `build.zig.zon`。生产环境建议把
@@ -104,6 +104,17 @@ try rp.powerSpectrum(frame, &spectrum, .magnitude);
 
 `RealPlan` 同样不可重入；每个线程/流独立创建。
 
+批量 4 帧时用 `powerSpectrumBatch`，512 点会走 4-lane SIMD：
+
+```zig
+var inputs: [4][]const f32 = .{ frame0, frame1, frame2, frame3 };
+var spectra: [4 * 257]f32 = undefined;
+try rp.powerSpectrumBatch(inputs, &spectra, .magnitude);
+```
+
+首次调用会惰性建立批量缓冲；之后每批零分配。512 点实测约 1.76×（相对 4 次
+单帧）；400 点不满足 4 的幂条件，回退为 4 次单帧。
+
 ### 多线程与并行
 
 - **没有内置线程池**：单次大 N 不会自动多线程。此前 4-worker 原型在 262144/1048576 点只有 1.17/1.12×，未接入。
@@ -190,7 +201,7 @@ try fft.fftInPlace(f32, allocator, data);
 ## 当前状态 / Current Status
 
 - ✅ **CI 测试通过** - All tests passing on Zig 0.16 and 0.17
-- ✅ **FFT 精度正确** - FFT accuracy verified with comprehensive tests (130/130 tests passing)
+- ✅ **FFT 精度正确** - FFT accuracy verified with comprehensive tests (132/132 tests passing)
 - ✅ **支持大数据** - 大尺寸、实数/复数、任意长度路径均有测试覆盖
 - ✅ **性能优化** - ReleaseFast 下 Radix-4 比 Radix-2 快约 1.5–1.8×
 - ✅ **全面测试** - Validation, performance, and edge case tests included
@@ -287,7 +298,7 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 - ✅ Radix-4 FFT（ReleaseFast 下比 Radix-2 快约 1.5–1.8×）
 - ✅ 2/3/5/7 混合基 FFT（任意长度；无小因子时回退 Bluestein）
 - ✅ 可复用 `Plan`（4^k / 2·4^k / Bluestein 的 transform 零分配）
-- ✅ 可复用实数 `RealPlan`（幅度/功率谱、帧缓冲复用，400/512 零分配、无 vDSP 依赖）
+- ✅ 可复用实数 `RealPlan`（幅度/功率谱、4 帧批量 SIMD、400/512 零分配、无 vDSP 依赖）
 - ✅ 混合基 comptime 因子根 / `m==1` codelet
 - ✅ 2D FFT / 实数 2D FFT、`fftShift`/`ifftShift`、Hann/Hamming/Blackman/Blackman-Harris/Kaiser 窗
 - ✅ STFT/ISTFT（WOLA 重叠相加，可选 centering）
@@ -296,7 +307,7 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 - ✅ 2·4^k 长度走 Radix-4/Radix-2 混合拆分
 - ✅ 实数到复数 FFT / Real-to-complex FFT
 - ✅ 逆 FFT / Inverse FFT
-- ✅ 全面测试套件 / Comprehensive test suite (130 tests)
+- ✅ 全面测试套件 / Comprehensive test suite (132 tests)
 
 ## 测试覆盖 / Test Coverage
 
@@ -325,7 +336,7 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 - Size 1 (identity transform)
 - FFT vs DFT accuracy comparison
 
-测试覆盖如上；运行 `zig build test`（130 个用例）。
+测试覆盖如上；运行 `zig build test`（132 个用例）。
 
 ## 兼容性 / Compatibility
 
