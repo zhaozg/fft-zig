@@ -8,7 +8,7 @@ fft-zig 0.4.0 已发布。本文只保留当前状态、已知限制和后续任
 - 版本 `0.4.0`，tag 已推送；Zig 0.16.0 / 0.17.1，115 个正确性测试。
 - 1D：实数 `fft`、复数 `fftInPlace`、`fftR2C`、`ifftInPlace`、参考 `dft`。
 - 任意长度：2/3/5/7 混合基；没有小因子时回退 Bluestein。
-- `Plan`：4^k 与 2·4^k 长度的 transform 零分配；其他长度回退无状态路径。
+- `Plan`：覆盖 4^k、2·4^k、Bluestein 和混合基；前两者的 transform 零分配。
 - 2D：`fft2d` / `ifft2d`（复数、行优先）。
 - 批量：`fftBatch` / `ifftBatch`（等长连续块）。
 - 信号：`stft` / `istft`（WOLA）、`fftShift` / `ifftShift`（含 2D）、Hann/Hamming/Blackman 窗。
@@ -74,7 +74,7 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 - [x] **Plan 覆盖任意长度**：Bluestein 缓存 chirp/`FFT(b)`（素数长度 1.8–2.3×）；混合基缓存输出 scratch（收益接近 1×）。
 - [x] **SIMD 可行性（评估完成，暂不合并）**：基线显示 2 的幂差 1.6–2.7×；SoA/`@Vector` 需要重构内核，留到 0.5.0 与混合基 codelet 一起做。
 - [x] **大 N 并行（评估完成，暂不合并）**：当前单线程 FFTW 基线已记录；线程池带来的 allocator/Plan 语义变化留到 0.5.0 再评估。
-- [ ] **小尺寸 comptime 特化（可选）**：64/128/256/512/1024；先证明收益超过代码体积和维护成本。
+- [x] **小尺寸 comptime 特化（评估完成：不实现）**。Plan 下 64/128/256 为 0.320/0.731/1.548 µs，已接近或超过 FFTW；一次性 `fftInPlace` 的差距主要来自每次建 twiddle，而 Plan 已消除。固定表只能省这部分，收益小、代码体积和维护成本高。
 
 验收：BenchLog 给出前后数据；无性能回退；105+ 测试全绿。
 

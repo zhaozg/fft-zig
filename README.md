@@ -75,8 +75,8 @@ var data: [1024]std.math.Complex(f64) = undefined;
 try plan.transform(&data);
 ```
 
-`Plan` 覆盖 4^k 与 2·4^k 长度（transform 不再分配）；其他长度回退到无状态
-`fftInPlace`。Plan 持有 scratch，不是线程安全的。
+`Plan` 覆盖 4^k、2·4^k、Bluestein 和混合基；前两者与 Bluestein 的 transform
+不再分配。混合基只缓存 scratch。Plan 持有 scratch，不是线程安全的。
 
 ### STFT / ISTFT
 
