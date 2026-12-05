@@ -20,5 +20,6 @@
         "ROADMAP.md",
         "CHANGELOG.md",
         "PERFORMANCE.md",
+        ".gitattributes",
     },
 }
