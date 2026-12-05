@@ -13,6 +13,54 @@ fn negate(comptime T: type, z: Complex(T)) Complex(T) {
     return Complex(T){ .re = -z.re, .im = -z.im };
 }
 
+fn radix4Stage(comptime T: type, data: []Complex(T), twiddle: []const Complex(T), stage_size: usize) void {
+    const quarter_stage = stage_size / 4;
+    const half_stage = stage_size / 2;
+
+    var group_start: usize = 0;
+    while (group_start < data.len) : (group_start += stage_size) {
+        for (0..quarter_stage) |k| {
+            const w1 = twiddle[k];
+            const w2 = twiddle[2 * k];
+            const third = 3 * k;
+            // W^(3k) = -W^(3k - stage/2)，因为 W^(stage/2) = -1。
+            const w3 = if (third < half_stage)
+                twiddle[third]
+            else
+                negate(T, twiddle[third - half_stage]);
+
+            const idx0 = group_start + k;
+            const idx1 = idx0 + quarter_stage;
+            const idx2 = idx1 + quarter_stage;
+            const idx3 = idx2 + quarter_stage;
+
+            const x0 = data[idx0];
+            const x1_w1 = Complex(T){
+                .re = w1.re * data[idx1].re - w1.im * data[idx1].im,
+                .im = w1.re * data[idx1].im + w1.im * data[idx1].re,
+            };
+            const x2_w2 = Complex(T){
+                .re = w2.re * data[idx2].re - w2.im * data[idx2].im,
+                .im = w2.re * data[idx2].im + w2.im * data[idx2].re,
+            };
+            const x3_w3 = Complex(T){
+                .re = w3.re * data[idx3].re - w3.im * data[idx3].im,
+                .im = w3.re * data[idx3].im + w3.im * data[idx3].re,
+            };
+
+            const temp0 = Complex(T){ .re = x0.re + x2_w2.re, .im = x0.im + x2_w2.im };
+            const temp1 = Complex(T){ .re = x1_w1.re + x3_w3.re, .im = x1_w1.im + x3_w3.im };
+            const temp2 = Complex(T){ .re = x0.re - x2_w2.re, .im = x0.im - x2_w2.im };
+            const temp3 = Complex(T){ .re = x1_w1.re - x3_w3.re, .im = x1_w1.im - x3_w3.im };
+
+            data[idx0] = Complex(T){ .re = temp0.re + temp1.re, .im = temp0.im + temp1.im };
+            data[idx1] = Complex(T){ .re = temp2.re + temp3.im, .im = temp2.im - temp3.re };
+            data[idx2] = Complex(T){ .re = temp0.re - temp1.re, .im = temp0.im - temp1.im };
+            data[idx3] = Complex(T){ .re = temp2.re - temp3.im, .im = temp2.im + temp3.re };
+        }
+    }
+}
+
 pub fn fftRadix4InPlace(comptime T: type, allocator: std.mem.Allocator, data: []Complex(T)) Error!void {
     const n = data.len;
     if (n <= 1) return;
@@ -26,10 +74,7 @@ pub fn fftRadix4InPlace(comptime T: type, allocator: std.mem.Allocator, data: []
 
     var stage_size: usize = 4;
     while (stage_size <= n) : (stage_size *= 4) {
-        const quarter_stage = stage_size / 4;
         const half_stage = stage_size / 2;
-
-        // 每级只算 O(stage) 个三角函数，而不是每个蝶形算 3 次。
         const base_angle = -2.0 * math.pi / @as(T, @floatFromInt(stage_size));
         for (0..half_stage) |j| {
             const angle = base_angle * @as(T, @floatFromInt(j));
@@ -38,50 +83,82 @@ pub fn fftRadix4InPlace(comptime T: type, allocator: std.mem.Allocator, data: []
                 .im = math.sin(angle),
             };
         }
+        radix4Stage(T, data, twiddle[0..half_stage], stage_size);
+    }
+}
 
-        var group_start: usize = 0;
-        while (group_start < n) : (group_start += stage_size) {
-            for (0..quarter_stage) |k| {
-                const w1 = twiddle[k];
-                const w2 = twiddle[2 * k];
-                const third = 3 * k;
-                // W^(3k) = -W^(3k - stage/2)，因为 W^(stage/2) = -1。
-                const w3 = if (third < half_stage)
-                    twiddle[third]
-                else
-                    negate(T, twiddle[third - half_stage]);
+/// 可复用的 Radix-4 计划：所有 stage 的 twiddle 只算一次，transform 不再分配。
+pub fn Radix4Plan(comptime T: type) type {
+    return struct {
+        allocator: std.mem.Allocator,
+        n: usize,
+        stages: []usize,
+        offsets: []usize,
+        twiddle: []Complex(T),
 
-                const idx0 = group_start + k;
-                const idx1 = idx0 + quarter_stage;
-                const idx2 = idx1 + quarter_stage;
-                const idx3 = idx2 + quarter_stage;
+        pub fn init(allocator: std.mem.Allocator, n: usize) Error!@This() {
+            if (n == 0 or !isPowerOfFour(n)) return error.InvalidSize;
 
-                const x0 = data[idx0];
-                const x1_w1 = Complex(T){
-                    .re = w1.re * data[idx1].re - w1.im * data[idx1].im,
-                    .im = w1.re * data[idx1].im + w1.im * data[idx1].re,
-                };
-                const x2_w2 = Complex(T){
-                    .re = w2.re * data[idx2].re - w2.im * data[idx2].im,
-                    .im = w2.re * data[idx2].im + w2.im * data[idx2].re,
-                };
-                const x3_w3 = Complex(T){
-                    .re = w3.re * data[idx3].re - w3.im * data[idx3].im,
-                    .im = w3.re * data[idx3].im + w3.im * data[idx3].re,
-                };
+            var count: usize = 0;
+            var stage: usize = 4;
+            while (stage <= n) : (stage *= 4) count += 1;
 
-                const temp0 = Complex(T){ .re = x0.re + x2_w2.re, .im = x0.im + x2_w2.im };
-                const temp1 = Complex(T){ .re = x1_w1.re + x3_w3.re, .im = x1_w1.im + x3_w3.im };
-                const temp2 = Complex(T){ .re = x0.re - x2_w2.re, .im = x0.im - x2_w2.im };
-                const temp3 = Complex(T){ .re = x1_w1.re - x3_w3.re, .im = x1_w1.im - x3_w3.im };
+            const stages = try allocator.alloc(usize, count);
+            errdefer allocator.free(stages);
+            const offsets = try allocator.alloc(usize, count);
+            errdefer allocator.free(offsets);
 
-                data[idx0] = Complex(T){ .re = temp0.re + temp1.re, .im = temp0.im + temp1.im };
-                data[idx1] = Complex(T){ .re = temp2.re + temp3.im, .im = temp2.im - temp3.re };
-                data[idx2] = Complex(T){ .re = temp0.re - temp1.re, .im = temp0.im - temp1.im };
-                data[idx3] = Complex(T){ .re = temp2.re - temp3.im, .im = temp2.im + temp3.re };
+            var total: usize = 0;
+            stage = 4;
+            for (0..count) |i| {
+                stages[i] = stage;
+                offsets[i] = total;
+                total += stage / 2;
+                stage *= 4;
+            }
+
+            const twiddle = try allocator.alloc(Complex(T), total);
+            errdefer allocator.free(twiddle);
+
+            stage = 4;
+            for (0..count) |i| {
+                const half_stage = stage / 2;
+                const base_angle = -2.0 * math.pi / @as(f64, @floatFromInt(stage));
+                for (0..half_stage) |j| {
+                    const angle = base_angle * @as(f64, @floatFromInt(j));
+                    twiddle[offsets[i] + j] = Complex(T){
+                        .re = @floatCast(@cos(angle)),
+                        .im = @floatCast(@sin(angle)),
+                    };
+                }
+                stage *= 4;
+            }
+
+            return .{
+                .allocator = allocator,
+                .n = n,
+                .stages = stages,
+                .offsets = offsets,
+                .twiddle = twiddle,
+            };
+        }
+
+        pub fn deinit(self: *@This()) void {
+            self.allocator.free(self.stages);
+            self.allocator.free(self.offsets);
+            self.allocator.free(self.twiddle);
+            self.* = undefined;
+        }
+
+        pub fn transform(self: *@This(), data: []Complex(T)) Error!void {
+            if (data.len != self.n) return error.InvalidSize;
+            if (self.n <= 1) return;
+            fft_utils.bitReversePermuteGeneric(Complex(T), data, 4);
+            for (self.stages, self.offsets) |stage, offset| {
+                radix4Stage(T, data, self.twiddle[offset .. offset + stage / 2], stage);
             }
         }
-    }
+    };
 }
 
 pub fn fftRadix4(comptime T: type, allocator: std.mem.Allocator, data: []Complex(T)) Error!void {

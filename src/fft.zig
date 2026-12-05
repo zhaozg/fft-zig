@@ -14,6 +14,7 @@ const fft_twiddle = @import("fft/twiddle.zig");
 const fft_r2c = @import("fft/fft_r2c.zig");
 const fft_inplace = @import("fft/fft_inplace.zig");
 const fft_ifft = @import("fft/ifft.zig");
+const fft_plan = @import("fft/plan.zig");
 
 /// 本模块统一的错误集合。
 pub const Error = error{ InvalidSize, BufferSizeMismatch, OutOfMemory };
@@ -24,6 +25,7 @@ pub const TwiddleFactorTable = fft_twiddle.TwiddleFactorTable;
 
 pub const fftInPlace = fft_inplace.fftInPlace;
 pub const ifftInPlace = fft_ifft.ifftInPlace;
+pub const Plan = fft_plan.Plan;
 
 /// 实数到复数 FFT。
 ///

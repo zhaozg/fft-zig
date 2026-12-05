@@ -104,13 +104,13 @@ f32 每个复数 8 字节，f64 16 字节；f32 通常更快，大尺寸 Blueste
 - [x] **P1-1 Radix-4 去蝶形三角函数**。每个 stage 预计算 W_stage^j 并复用；1024 点 f64 从约 31 µs 降到 12.3 µs，4096/16384 约 56/320 µs。ReleaseFast 下 Radix-4 比 Radix-2 快约 1.5–1.8×。
 - [x] **P1-2 删除小尺寸 DFT 捷径**。`fft()` 64/256 点从 29/342 µs 降到 0.5/2.1 µs；1024 点约 10.5 µs（略高于 <10 µs 目标）。
 - [x] **P1-3 混合基（2/3/5/7）**。递归 DIT 拆分小因子；1000/1200 in-place 从 163.9/294.9 µs 降到 74.0/91.8 µs，4410 为 411.9 µs；含素因子或大素数的长度回退 Bluestein。
-- [ ] **P1-4（未完成）Plan/scratch API**。尝试过共享 N/2 twiddle 表的 Plan，4096/16384 点与 Bluestein 路径出现 5–75% 回退，已回退；留待 0.3.x 用 per-stage 缓存重新设计。
+- [x] **P1-4 Plan/scratch API**。`fft.Plan` 缓存 per-stage twiddle 与 split scratch；4^k 和 2·4^k 的 transform 零分配，1024/4096/512/2048 分别快 1.49/1.43/1.65/1.38×；其他长度回退无状态 `fftInPlace`。
 - [x] **P1-5 实数输入打包**。N/2 点复数 FFT + O(N) 解缠；`fftR2C` 1024/4096/16384 从 31/189/837 µs 降到 10.5/51/308 µs，`fft()` 不再计算被丢弃的 magnitude。
 - [x] **P1-6 去掉虚假 SIMD/并行表述**。README 与模块注释不再声称 SIMD/并行；`fftParallelSIMD`/`fftHugeDataParallel` 改名为 `fftPow2Auto`/`fftLargeAuto`，`fftRadix*SIMD` 改为 `fftRadix*Unrolled`/`fftRadix4InPlace`。
 - [x] **P1-8（追加）2·4^k 混合拆分**。512/2048/8192… 拆成两个 N/2 Radix-4 FFT 再合并；512 点 in-place 6.7 µs，`fft()` 1024 点 8.6 µs、16384 点 172 µs。
 - [ ] **P1-7（可选，未做）小尺寸 comptime 特化**。64/128/256/512/1024 的常量 twiddle + 展开蝶形。
 
-验收：96/96 通过（Zig 0.16.0 与 0.17.1，Debug 与 ReleaseFast）。P1-8 完成后 `fft()` 1024 点为 8.6 µs；P1-3 已支持 2/3/5/7 混合基；P1-4/P1-7 留待后续。
+验收：101/101 通过（Zig 0.16.0 与 0.17.1，Debug 与 ReleaseFast）。P1-8 完成后 `fft()` 1024 点为 8.6 µs；P1-3 支持 2/3/5/7 混合基；P1-4 的 Plan 已覆盖 4^k 与 2·4^k；P1-7 留待后续。
 
 ### P2 — 0.3.1：基准、测试、文档
 
@@ -153,6 +153,7 @@ f32 每个复数 8 字节，f64 16 字节；f32 通常更快，大尺寸 Blueste
 in-place 512/2048/8192 为 6.48/30.7/130.7 µs。
 
 0.3.2 混合基：in-place 1000/1200/4410 为 74.0/91.8/411.9 µs（1000/1200 此前为 163.9/294.9）。
+0.3.3 Plan：同一长度重复变换时，512/1024/2048/4096 的 plan/stateless 比值为 1.65/1.49/1.38/1.43×。
 完整数据见 [BenchLog.txt](BenchLog.txt)。
 
 ## 工具链

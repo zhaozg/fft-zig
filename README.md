@@ -72,6 +72,22 @@ pub fn main() !void {
 }
 ```
 
+### 可复用 Plan
+
+固定长度、需要反复变换时，用 `Plan` 预分配 twiddle/scratch：
+
+```zig
+var plan = try fft.Plan(f64).init(allocator, 1024);
+defer plan.deinit();
+
+var data: [1024]std.math.Complex(f64) = undefined;
+// ... 填充 data ...
+try plan.transform(&data);
+```
+
+`Plan` 覆盖 4^k 与 2·4^k 长度（transform 不再分配）；其他长度回退到无状态
+`fftInPlace`。Plan 持有 scratch，不是线程安全的。
+
 ### 向后兼容用法
 
 如果你不想修改现有代码，可以使用便捷别名：
@@ -100,7 +116,7 @@ try fft.fftInPlace_f64(allocator, data);
 ## 当前状态 / Current Status
 
 - ✅ **CI 测试通过** - All tests passing on Zig 0.16 and 0.17
-- ✅ **FFT 精度正确** - FFT accuracy verified with comprehensive tests (96/96 tests passing)
+- ✅ **FFT 精度正确** - FFT accuracy verified with comprehensive tests (101/101 tests passing)
 - ✅ **支持大数据** - 大尺寸、实数/复数、任意长度路径均有测试覆盖
 - ✅ **性能优化** - ReleaseFast 下 Radix-4 比 Radix-2 快约 1.5–1.8×
 - ✅ **全面测试** - Validation, performance, and edge case tests included
@@ -196,11 +212,12 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 - ✅ Radix-2 FFT
 - ✅ Radix-4 FFT（ReleaseFast 下比 Radix-2 快约 1.5–1.8×）
 - ✅ 2/3/5/7 混合基 FFT（任意长度；无小因子时回退 Bluestein）
+- ✅ 可复用 `Plan`（4^k / 2·4^k 的 transform 零分配）
 - ✅ Bluestein FFT（支持任意长度）
 - ✅ 2·4^k 长度走 Radix-4/Radix-2 混合拆分
 - ✅ 实数到复数 FFT / Real-to-complex FFT
 - ✅ 逆 FFT / Inverse FFT
-- ✅ 全面测试套件 / Comprehensive test suite (96 tests)
+- ✅ 全面测试套件 / Comprehensive test suite (101 tests)
 
 ## 测试覆盖 / Test Coverage
 
