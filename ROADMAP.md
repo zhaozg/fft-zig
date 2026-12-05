@@ -64,7 +64,7 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 - [x] **发布检查**：0.4.0 更新 CHANGELOG、BenchLog、tag；安装 URL 指向最新 tag。
 - [x] **CI 稳定性**：zbench 固定 0.14.1；BenchLog 记录 CPU/优化模式；bench 只做 smoke。
 
-验收：三平台两版本 Debug/ReleaseFast 全绿（首跑需远端确认）；examples 构建；fmt 干净。
+验收：三平台两版本 Debug/ReleaseFast 全绿（2026-12 首跑已确认）；examples 构建；fmt 干净。
 
 ### 0.4.0 性能与规模化（优先级 P1）
 
