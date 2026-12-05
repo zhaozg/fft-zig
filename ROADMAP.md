@@ -87,16 +87,11 @@ fft-zig 0.7.0 已发布。当前状态、限制和后续任务如下；版本细
 
 ### 0.7.x 维护（P0）
 
-- [ ] zllama 应用侧接入：400/512 统一走 `RealPlan`，移除 Accelerate 依赖。
-- [ ] log-mel 端到端对比（幅度/功率、最终特征），明确容差；不承诺 bit-exact。
-- [ ] `fbank_kaldi` 的逐序 512 点 FFT 保持现状，避免破坏 FunASR 对齐。
-- [ ] zllama 多音频流：每流独立 `RealPlan`，共享线程安全 allocator。
-
-### 0.8.0 候选（P1）
-
 - [ ] `RealPlan.powerSpectrumBatch`：4 帧 4-lane，验证 1.4–1.9×。
 - [ ] 512 单帧 SIMD / radix-8 可行性；只有稳定收益才合并。
-- [ ] Zig 包索引发布（需要发布账号）。
+
+### 0.8.0 （P1）
+
 - [ ] 继续观察 FFTW 3.3.11 的差距；不把 vDSP 重新引入。
 
 ### 1.0（P2）
