@@ -6,7 +6,7 @@
 
 ## 项目是什么
 
-fft-zig 是一个纯 Zig 的 FFT 库，当前版本 **0.5.0**。编译期泛型 `f32`/`f64`，
+fft-zig 是一个纯 Zig 的 FFT 库，当前版本 **0.6.0**。编译期泛型 `f32`/`f64`，
 不依赖 C 库；仓库里的 `fft` 可执行文件是 GMT0005/NIST STS 频谱检验 CLI。
 
 公开能力：
@@ -86,9 +86,9 @@ zig build -Dtarget=aarch64-macos
 - 基准必须：同机、同优化模式（ReleaseFast）、同 allocator、数据在计时区外、
   结果用 `doNotOptimizeAway`。zbench 的每个 case 用独立 context（`addParam`）。
 - 当前基线（单线程，i7-1068NG7）：FFTW 对比见 `PERFORMANCE.md`；2 的幂约慢
-  1.6–2.7×，非 2 幂约慢 9–10×。
+  1.6–2.7×，非 2 幂约慢 3.5–3.9×（0.6.0 混合基 codelet 后）。
 - 改内核前先想清楚是算法、twiddle、内存布局还是编译器问题；不要给 AoS 循环
-  硬加 SIMD 后直接宣称提升。
+  硬加 SIMD 后直接宣称提升。SoA 原型已证明数据搬运会吃掉向量收益。
 - 小尺寸优先让用户用 `Plan`：64/128/256 的 Plan 为 0.32/0.73/1.55 µs，已接近
   FFTW；comptime 固定内核的收益主要是省一次性 twiddle 构建，暂不实现。
 

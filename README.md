@@ -14,7 +14,7 @@ Zig FFT（快速傅里叶变换）实现，编译期泛型 `f32`/`f64`，支持�
 ### 安装
 
 ```bash
-zig fetch --save https://github.com/zhaozg/fft-zig/archive/refs/tags/0.5.0.tar.gz
+zig fetch --save https://github.com/zhaozg/fft-zig/archive/refs/tags/0.6.0.tar.gz
 ```
 
 `zig fetch` 会把 `fft` 依赖的 URL 和 hash 写进 `build.zig.zon`。生产环境建议把
@@ -237,7 +237,8 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 - ✅ Radix-2 FFT
 - ✅ Radix-4 FFT（ReleaseFast 下比 Radix-2 快约 1.5–1.8×）
 - ✅ 2/3/5/7 混合基 FFT（任意长度；无小因子时回退 Bluestein）
-- ✅ 可复用 `Plan`（4^k / 2·4^k 的 transform 零分配）
+- ✅ 可复用 `Plan`（4^k / 2·4^k / Bluestein 的 transform 零分配）
+- ✅ 混合基 comptime 因子根 / `m==1` codelet
 - ✅ 2D FFT / 实数 2D FFT、`fftShift`/`ifftShift`、Hann/Hamming/Blackman/Blackman-Harris/Kaiser 窗
 - ✅ STFT/ISTFT（WOLA 重叠相加，可选 centering）
 - ✅ 批量复数/实数 FFT（`fftBatch`/`ifftBatch`/`fftBatchReal`/`ifftBatchReal`）

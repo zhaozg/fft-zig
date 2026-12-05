@@ -73,15 +73,48 @@ fn mixedDftRec(
         try mixedDftRec(T, allocator, data, offset + j * stride, stride * r, m, out[j * m .. (j + 1) * m]);
     }
 
-    var roots: [MAX_FACTOR][MAX_FACTOR]Complex(T) = undefined;
+    switch (r) {
+        2 => combine(T, 2, n, out),
+        3 => combine(T, 3, n, out),
+        5 => combine(T, 5, n, out),
+        7 => combine(T, 7, n, out),
+        else => unreachable,
+    }
+}
+
+fn factorRoots(comptime T: type, comptime r: usize) [r][r]Complex(T) {
+    var table: [r][r]Complex(T) = undefined;
     for (0..r) |q| {
         for (0..r) |j| {
             const angle = -2.0 * math.pi * @as(f64, @floatFromInt(q * j)) / @as(f64, @floatFromInt(r));
-            roots[q][j] = Complex(T){
+            table[q][j] = Complex(T){
                 .re = @floatCast(@cos(angle)),
                 .im = @floatCast(@sin(angle)),
             };
         }
+    }
+    return table;
+}
+
+fn combine(comptime T: type, comptime r: usize, n: usize, out: []Complex(T)) void {
+    const m = n / r;
+    const roots = comptime factorRoots(T, r);
+
+    if (m == 1) {
+        var tmp: [r]Complex(T) = undefined;
+        for (0..r) |q| {
+            var re: T = 0.0;
+            var im: T = 0.0;
+            for (0..r) |j| {
+                const v = out[j];
+                const w = roots[q][j];
+                re += v.re * w.re - v.im * w.im;
+                im += v.re * w.im + v.im * w.re;
+            }
+            tmp[q] = Complex(T){ .re = re, .im = im };
+        }
+        @memcpy(out[0..r], &tmp);
+        return;
     }
 
     // W_n^{j*k1} 用 f64 递推，每 512 步精确重置。
@@ -91,7 +124,7 @@ fn mixedDftRec(
     var base_re: f64 = 1.0;
     var base_im: f64 = 0.0;
 
-    var z: [MAX_FACTOR]Complex(T) = undefined;
+    var z: [r]Complex(T) = undefined;
     for (0..m) |k1| {
         if (k1 != 0 and k1 % 512 == 0) {
             const angle: f64 = -2.0 * math.pi * @as(f64, @floatFromInt(k1)) / @as(f64, @floatFromInt(n));
