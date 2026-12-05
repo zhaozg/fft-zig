@@ -1,11 +1,11 @@
 # ROADMAP
 
-fft-zig 0.6.0 已发布。本文只保留当前状态、已知限制和后续任务；版本细节见
+fft-zig 0.6.1 已发布。本文只保留当前状态、已知限制和后续任务；版本细节见
 [CHANGELOG.md](CHANGELOG.md)，性能原始数据见 [BenchLog.txt](BenchLog.txt)。
 
 ## 当前状态
 
-- 版本 `0.6.0`，tag 已推送；Zig 0.16.0 / 0.17.1，124 个正确性测试。
+- 版本 `0.6.1`，tag 已推送；Zig 0.16.0 / 0.17.1，128 个正确性测试。
 - 1D：实数 `fft`、复数 `fftInPlace`、`fftR2C`、`ifftInPlace`、参考 `dft`。
 - 任意长度：2/3/5/7 混合基；没有小因子时回退 Bluestein。
 - `Plan`：覆盖 4^k、2·4^k、Bluestein 和混合基；前两者的 transform 零分配。
@@ -30,7 +30,7 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 ## 已知限制
 
 - `Plan` 已覆盖 4^k、2·4^k、Bluestein 和混合基；混合基只缓存 scratch，递归中的大素数回退仍可能分配。
-- 没有真正的 SIMD 内核，也没有线程池；SoA/`@Vector` 原型因数据搬运开销更大而未采用。
+- SIMD 仅覆盖批量 pow4（4-lane）；单次 FFT 的 SoA 原型因数据搬运开销更大而未采用；没有线程池。
 - `fft()` 要求输入输出等长，不支持自动补零；补零由调用方构造输入。
 - 2D 提供复数 `fft2d` 与实数 `rfft2d`/`irfft2d`；实数版输出 `rows×(cols/2+1)` 紧凑谱。
 - STFT 默认只处理完整窗口；`center` 选项会补零并在 ISTFT 裁掉。ISTFT 边界仍依赖窗覆盖。
@@ -55,6 +55,7 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 | 0.4.0 | FFTW 基线、Bluestein/混合基 Plan、SIMD/线程评估 |
 | 0.5.0 | 实数 2D、批量实数、centered STFT、Blackman-Harris/Kaiser |
 | 0.6.0 | 混合基 comptime 因子根 / `m==1` codelet；SoA 评估后不采用 |
+| 0.6.1 | 批量 pow4 4-lane SIMD（1.4–1.9×） |
 
 ## 后续任务
 
@@ -90,10 +91,11 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 
 验收：新 API 有 f32/f64 测试和文档；不破坏 0.3.x 公开 API，除非进入下一主版本。
 
-### 0.6.0 性能内核（优先级 P2）
+### 0.6.x 性能内核（优先级 P2）
 
 - [x] 混合基 codelet：comptime 因子根 + `m==1` 路径；1000/1200 从 9–10× 缩小到约 3.0–4.6×（FFTW 3.3.11）。
 - [x] SoA + `@Vector` Radix-4：原型比 AoS 慢 0.55–0.88×，不替换。
+- [x] 批量 pow4 4-lane SIMD：4 个独立变换并行，1.4–1.9×；64–1024 点、≥4 块启用。
 - [ ] 大 N 线程池：注意 allocator/Plan 线程安全，先以 `ThreadPool` 外部并行验证。
 - [ ] 包索引与发布：补发布账号/密钥后提交。
 

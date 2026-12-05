@@ -6,7 +6,7 @@
 
 ## 项目是什么
 
-fft-zig 是一个纯 Zig 的 FFT 库，当前版本 **0.6.0**。编译期泛型 `f32`/`f64`，
+fft-zig 是一个纯 Zig 的 FFT 库，当前版本 **0.6.1**。编译期泛型 `f32`/`f64`，
 不依赖 C 库；仓库里的 `fft` 可执行文件是 GMT0005/NIST STS 频谱检验 CLI。
 
 公开能力：
@@ -15,7 +15,7 @@ fft-zig 是一个纯 Zig 的 FFT 库，当前版本 **0.6.0**。编译期泛型 
 - 任意长度：2/3/5/7 混合基；无小因子回退 Bluestein。
 - `Plan`：4^k、2·4^k、Bluestein、混合基的重复变换。
 - 2D：`fft2d` / `ifft2d`（复数）、`rfft2d` / `irfft2d`（实数紧凑谱）。
-- 批量：`fftBatch` / `ifftBatch`、`fftBatchReal` / `ifftBatchReal`。
+- 批量：`fftBatch` / `ifftBatch`、`fftBatchReal` / `ifftBatchReal`；pow4 批量有 4-lane SIMD 路径。
 - 信号：`stft` / `istft`（可选 centering）、`fftShift`、Blackman-Harris/Kaiser 窗。
 - 基准：zbench；FFTW 对比见 [PERFORMANCE.md](PERFORMANCE.md)。
 
@@ -63,6 +63,7 @@ zig build -Dtarget=aarch64-macos
 | `src/fft/bluestein.zig` | Bluestein 与可复用 Plan |
 | `src/fft/plan.zig` | 对外 `Plan` 分派与 scratch |
 | `src/fft/dsp.zig` | 2D、STFT、窗、shift、batch |
+| `src/fft/batch_simd.zig` | 批量 pow4 的 4-lane SIMD 内核 |
 | `src/main.zig` | GMT0005 CLI |
 | `src/test.zig` | 测试入口，显式导入各测试模块 |
 
@@ -88,7 +89,8 @@ zig build -Dtarget=aarch64-macos
 - 当前基线（单线程，i7-1068NG7，FFTW 3.3.11）：对比见 `PERFORMANCE.md`；
   2 的幂复数慢 1.7–3.2×、实数慢 2.2–6.8×，非 2 幂慢 3.0–4.6×。
 - 改内核前先想清楚是算法、twiddle、内存布局还是编译器问题；不要给 AoS 循环
-  硬加 SIMD 后直接宣称提升。SoA 原型已证明数据搬运会吃掉向量收益。
+  硬加 SIMD 后直接宣称提升。单次 FFT 的 SoA 原型已证明数据搬运会吃掉收益；
+  当前 SIMD 只用于批量 pow4 的 4-lane 路径。
 - 小尺寸优先让用户用 `Plan`：64/128/256 的 Plan 为 0.32/0.73/1.55 µs，已接近
   FFTW；comptime 固定内核的收益主要是省一次性 twiddle 构建，暂不实现。
 

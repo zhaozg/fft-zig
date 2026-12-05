@@ -6,6 +6,7 @@ const fft_plan = @import("plan.zig");
 const fft_r2c = @import("fft_r2c.zig");
 const fft_ifft = @import("ifft.zig");
 const fft_inplace = @import("fft_inplace.zig");
+const batch_simd = @import("batch_simd.zig");
 
 const Complex = std.math.Complex;
 
@@ -244,9 +245,15 @@ pub fn fftBatch(comptime T: type, allocator: std.mem.Allocator, data: []Complex(
     const count = data.len / n;
     if (count == 0) return 0;
 
+    var done: usize = 0;
+    if (count >= 4 and n >= 64 and n <= 1024 and fft_utils.isPowerOfFour(n)) {
+        done = try batch_simd.fftBatchSimd(T, allocator, data, n);
+    }
+    if (done == count) return count;
+
     var plan = try fft_plan.Plan(T).init(allocator, n);
     defer plan.deinit();
-    for (0..count) |i| {
+    for (done..count) |i| {
         try plan.transform(data[i * n .. (i + 1) * n]);
     }
     return count;
@@ -739,6 +746,42 @@ test "STFT/ISTFT round trip f64" {
 }
 test "STFT/ISTFT round trip f32" {
     try testStftRoundTripGeneric(f32);
+}
+
+fn testBatchSimdIntegration(comptime T: type) !void {
+    const allocator = std.testing.allocator;
+    const n: usize = 64;
+    const blocks: usize = 5;
+    const data = try allocator.alloc(Complex(T), n * blocks);
+    defer allocator.free(data);
+    const output = try allocator.alloc(Complex(T), n * blocks);
+    defer allocator.free(output);
+
+    var prng = std.Random.DefaultPrng.init(0x51D3);
+    const random = prng.random();
+    for (data) |*v| {
+        v.* = .{
+            .re = @floatCast(random.float(f64) * 2.0 - 1.0),
+            .im = @floatCast(random.float(f64) * 2.0 - 1.0),
+        };
+    }
+    @memcpy(output, data);
+
+    try expect(try fftBatch(T, allocator, output, n) == blocks);
+    try expect(try ifftBatch(T, allocator, output, n) == blocks);
+
+    const scale: T = (if (T == f32) 1e-4 else 1e-10) * @as(T, @floatFromInt(n));
+    for (0..n * blocks) |i| {
+        try expectApproxEqAbs(data[i].re, output[i].re, scale);
+        try expectApproxEqAbs(data[i].im, output[i].im, scale);
+    }
+}
+
+test "fftBatch SIMD path f64" {
+    try testBatchSimdIntegration(f64);
+}
+test "fftBatch SIMD path f32" {
+    try testBatchSimdIntegration(f32);
 }
 
 fn testBatchGeneric(comptime T: type) !void {

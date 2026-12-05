@@ -14,7 +14,7 @@ Zig FFT（快速傅里叶变换）实现，编译期泛型 `f32`/`f64`，支持�
 ### 安装
 
 ```bash
-zig fetch --save https://github.com/zhaozg/fft-zig/archive/refs/tags/0.6.0.tar.gz
+zig fetch --save https://github.com/zhaozg/fft-zig/archive/refs/tags/0.6.1.tar.gz
 ```
 
 `zig fetch` 会把 `fft` 依赖的 URL 和 hash 写进 `build.zig.zon`。生产环境建议把
@@ -141,7 +141,7 @@ try fft.fftInPlace(f32, allocator, data);
 ## 当前状态 / Current Status
 
 - ✅ **CI 测试通过** - All tests passing on Zig 0.16 and 0.17
-- ✅ **FFT 精度正确** - FFT accuracy verified with comprehensive tests (124/124 tests passing)
+- ✅ **FFT 精度正确** - FFT accuracy verified with comprehensive tests (128/128 tests passing)
 - ✅ **支持大数据** - 大尺寸、实数/复数、任意长度路径均有测试覆盖
 - ✅ **性能优化** - ReleaseFast 下 Radix-4 比 Radix-2 快约 1.5–1.8×
 - ✅ **全面测试** - Validation, performance, and edge case tests included
@@ -241,12 +241,12 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 - ✅ 混合基 comptime 因子根 / `m==1` codelet
 - ✅ 2D FFT / 实数 2D FFT、`fftShift`/`ifftShift`、Hann/Hamming/Blackman/Blackman-Harris/Kaiser 窗
 - ✅ STFT/ISTFT（WOLA 重叠相加，可选 centering）
-- ✅ 批量复数/实数 FFT（`fftBatch`/`ifftBatch`/`fftBatchReal`/`ifftBatchReal`）
+- ✅ 批量复数/实数 FFT（`fftBatch`/`ifftBatch`/`fftBatchReal`/`ifftBatchReal`），pow4 批量有 SIMD 路径
 - ✅ Bluestein FFT（支持任意长度）
 - ✅ 2·4^k 长度走 Radix-4/Radix-2 混合拆分
 - ✅ 实数到复数 FFT / Real-to-complex FFT
 - ✅ 逆 FFT / Inverse FFT
-- ✅ 全面测试套件 / Comprehensive test suite (124 tests)
+- ✅ 全面测试套件 / Comprehensive test suite (128 tests)
 
 ## 测试覆盖 / Test Coverage
 
@@ -275,7 +275,7 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 - Size 1 (identity transform)
 - FFT vs DFT accuracy comparison
 
-测试覆盖如上；运行 `zig build test`（124 个用例）。
+测试覆盖如上；运行 `zig build test`（128 个用例）。
 
 ## 兼容性 / Compatibility
 
