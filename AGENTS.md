@@ -77,7 +77,8 @@ zig build -Dtarget=aarch64-macos
 - 库代码不依赖 `std.Io`/`std.process.Init`；这些只出现在 CLI、bench、测试。
 - 分配器必须由调用方传入；内部不要偷偷用 `page_allocator`（CLI/bench 除外）。
 - 错误集显式；不要用 `anyerror` 掩盖新错误。
-- 新的公开 API 必须同时覆盖 f32/f64，并补错误路径测试。
+- 新的公开 API 必须同时覆盖 f32/f64 测试，但 API 本身只写泛型；不要新增 per-type 别名。
+- `fft_f64` / `fft_f32` / `fftInPlace_*` / `ifftInPlace_*` 是 0.x 兼容别名，不是新 API 的模板。
 
 ## 性能规则
 
@@ -128,4 +129,5 @@ zig build -Dtarget=aarch64-macos
 - 不要在 Radix-4 蝶形里逐次调用三角函数。
 - 不要在 README 写未验证的“GSL-level”“5M”“SIMD/并行”。
 - 不要为 64–1024 引入 comptime 固定内核；除非新的基准显示 Plan 不够。
+- 不要为 2D/STFT/批量/Plan 新增 f32/f64 别名；需要固定精度的集成方自己定义。
 - 不要在没有 CHANGELOG 说明的情况下改公开 API。

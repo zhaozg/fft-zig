@@ -109,18 +109,22 @@ _ = try fft.istft(f64, allocator, &spec, &win, 256, 64, &output);
 默认 STFT 只处理完整窗口；`stftWithOptions(..., .{ .center = true })` 会在两侧各补
 `n_fft/2` 个零。ISTFT 用窗平方和归一化。
 
-### 向后兼容用法
+### 泛型与 f32/f64 别名
 
-如果你不想修改现有代码，可以使用便捷别名：
+推荐写法是显式传类型：
 
 ```zig
-const fft = @import("fft");
-
-// 这些与旧版 API 签名相同
-// fft_f64(allocator, input, output) 等价于 fft(f64, allocator, input, output)
-try fft.fft_f64(allocator, input, output);
-try fft.fftInPlace_f64(allocator, data);
+try fft.fft(f64, allocator, input, output);
+try fft.fftInPlace(f32, allocator, data);
 ```
+
+`fft_f64` / `fft_f32` / `fftInPlace_f64` / `fftInPlace_f32` /
+`ifftInPlace_f64` / `ifftInPlace_f32` 是 0.x 的兼容别名，定义就是
+`fft(f64)` 这类编译期特化，没有额外运行时开销。新代码建议用泛型形式；
+需要固定精度时在调用方定义自己的别名即可。
+
+2D、STFT、批量、`Plan` 等新 API **只提供泛型形式**，不再增加 per-type 别名，
+避免 API 数量翻倍。`Complex` 仍是 `std.math.Complex(f64)` 的旧别名。
 
 ### 更多示例
 

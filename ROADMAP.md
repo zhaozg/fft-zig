@@ -84,7 +84,7 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 - [x] **实数 2D / 批量实数**：`rfft2d`/`irfft2d`、`fftBatchReal`/`ifftBatchReal`。
 - [x] **STFT 增强**：`center` 补零与 ISTFT 裁剪；单边/双边仍由调用方选择布局。
 - [x] **更多窗**：Blackman-Harris 与 Kaiser（`kaiserWindow`）。
-- [x] **API 评审（0.5.0 范围）**：新 API 统一错误集/缓冲区契约；1.0 再做冻结与弃用策略。
+- [x] **API 评审（0.5.0 范围）**：新 API 统一错误集/缓冲区契约；泛型为规范，保留 6 个 0.x f32/f64 兼容别名，新 API 不再加 per-type 别名；1.0 复核。
 - [ ] **发布到 Zig 包索引**：需要发布者账号；代码侧准备好 tag、CHANGELOG、示例。
 
 验收：新 API 有 f32/f64 测试和文档；不破坏 0.3.x 公开 API，除非进入下一主版本。
@@ -98,7 +98,7 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 
 ### 1.0（优先级 P3）
 
-- [ ] API 冻结与 semver 承诺。
+- [ ] API 冻结与 semver 承诺；复核 `fft_f64` 等兼容别名是否继续保留（默认保留）。
 - [ ] 跨平台矩阵（Linux/macOS/Windows，x86_64/aarch64）。
 - [ ] C ABI 决策：若做，只导出稳定 C 子集；否则明确不支持。
 - [ ] 文档站/教程：1D、2D、STFT、Plan、基准复现。
