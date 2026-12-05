@@ -49,12 +49,10 @@ test {
     _ = @import("fft/utils.zig");
     _ = @import("fft/fft_mixed.zig");
     _ = @import("fft/fft_radix2.zig");
-    _ = @import("fft/twiddle.zig");
     _ = @import("fft/fft_parallel.zig");
     _ = @import("fft/fft_radix4.zig");
     _ = @import("fft/fft_radix2split.zig");
     _ = @import("fft/plan.zig");
-    _ = @import("fft/types.zig");
     _ = @import("fft/validation.zig");
     _ = @import("fft/edge_cases.zig");
     _ = @import("main.zig");

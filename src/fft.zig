@@ -9,8 +9,6 @@
 
 const std = @import("std");
 const math = std.math;
-const fft_types = @import("fft/types.zig");
-const fft_twiddle = @import("fft/twiddle.zig");
 const fft_r2c = @import("fft/fft_r2c.zig");
 const fft_inplace = @import("fft/fft_inplace.zig");
 const fft_ifft = @import("fft/ifft.zig");
@@ -20,8 +18,7 @@ const fft_plan = @import("fft/plan.zig");
 pub const Error = error{ InvalidSize, BufferSizeMismatch, OutOfMemory };
 
 // 向后兼容的类型别名
-pub const Complex = fft_types.ComplexF64;
-pub const TwiddleFactorTable = fft_twiddle.TwiddleFactorTable;
+pub const Complex = std.math.Complex(f64);
 
 pub const fftInPlace = fft_inplace.fftInPlace;
 pub const ifftInPlace = fft_ifft.ifftInPlace;

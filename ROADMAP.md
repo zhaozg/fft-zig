@@ -12,7 +12,7 @@ fft-zig 是 Zig 的纯依赖 FFT 模块，编译期泛型 `f32`/`f64`，支持 2
 
 - Zig 0.16.0 / 0.17.1；`zig build`、`zig build test`（当时 82 个测试）通过，`zig fmt` 干净。
 - 算法：Radix-2、Radix-4、n≤256 的朴素 DFT、非 2/4 幂的 O(n²) DFT（<1024）与 Bluestein（≥1024）。
-- 公开 API：`fft`、`fftInPlace`、`fftR2C`、`dft`、`fft_f64`/`fft_f32`、`fftInPlace_f64`/`fftInPlace_f32`、`Complex`（f64 别名）、`TwiddleFactorTable`。
+- 公开 API：`fft`、`fftInPlace`、`fftR2C`、`dft`、`fft_f64`/`fft_f32`、`fftInPlace_f64`/`fftInPlace_f32`、`Complex`（f64 别名）、`Plan`。
 
 已确认的缺陷（2026-12，Zig 0.17.1，ReleaseFast，macOS）：
 
@@ -53,9 +53,9 @@ pub fn fftInPlace(comptime T: type, allocator: std.mem.Allocator, data: []std.ma
 | 旧 | 新 |
 |---|---|
 | `Complex` | `std.math.Complex(T)`；`fft.Complex` 仍存在，固定为 `std.math.Complex(f64)` |
-| `VectorF64` | `@Vector(4, T)`；`src/fft/types.zig` 里有 `Vector4`/`Vector8`/`VectorComplex`，但没有从 `fft.zig` 导出 |
+| `VectorF64` | `@Vector(4, T)` |
 | `VectorF64x8` | `@Vector(8, T)` |
-| `VectorComplex` | `VectorComplex(T)` 或自定义结构体（仅内部可用） |
+| `VectorComplex` | 自定义结构体 |
 
 ### 迁移步骤
 
@@ -110,15 +110,15 @@ f32 每个复数 8 字节，f64 16 字节；f32 通常更快，大尺寸 Blueste
 - [x] **P1-8（追加）2·4^k 混合拆分**。512/2048/8192… 拆成两个 N/2 Radix-4 FFT 再合并；512 点 in-place 6.7 µs，`fft()` 1024 点 8.6 µs、16384 点 172 µs。
 - [ ] **P1-7（可选，未做）小尺寸 comptime 特化**。64/128/256/512/1024 的常量 twiddle + 展开蝶形。
 
-验收：101/101 通过（Zig 0.16.0 与 0.17.1，Debug 与 ReleaseFast）。P1-8 完成后 `fft()` 1024 点为 8.6 µs；P1-3 支持 2/3/5/7 混合基；P1-4 的 Plan 已覆盖 4^k 与 2·4^k；P1-7 留待后续。
+验收：92/92 通过（Zig 0.16.0 与 0.17.1，Debug 与 ReleaseFast）。P1-8 完成后 `fft()` 1024 点为 8.6 µs；P1-3 支持 2/3/5/7 混合基；P1-4 的 Plan 已覆盖 4^k 与 2·4^k；P1-7 留待后续。
 
 ### P2 — 0.3.1：基准、测试、文档
 
 - [x] **P2-1 重写基准**。zbench `addParam` 为每个 (类型, 长度, 模式) 建独立 context；输入预生成、计时区只含 FFT；修正单位；输出 ns/op、MSamples/s、MFLOP/s；`--size` 不再重复注册。
-- [x] **P2-2 性能测试与单元测试分离**。删除 `src/fft/performance.zig`；`zig build test` 只做正确性（96 个用例，约 0.9 s）。
+- [x] **P2-2 性能测试与单元测试分离**。删除 `src/fft/performance.zig`；`zig build test` 只做正确性（92 个用例，约 0.9 s）。
 - [x] **P2-3 CI**。`zig fmt --check` 阻断；构建 examples；Debug + ReleaseFast 测试；矩阵固定 0.16.0/0.17.1；0.17 跑 bench smoke 并上传输出。移除计时测试后 `failed command ... --listen=-` 噪音消失。
-- [ ] **P2-4 文档对齐**。剩余：修正安装 URL/哈希、缺失的 `TEST_REPORT.md`；README 的 bench 章节与 examples 已更新。
-- [ ] **P2-5 死代码**。`performance.zig` 已删除；剩余 `twiddle.zig` 的表、`types.zig` 的 Vector、`normalize`/`calcMagnitude`/`checkFftInput` 要么接入，要么删除。
+- [x] **P2-4 文档对齐**。安装改为 `zig fetch`；移除 `TEST_REPORT.md` 链接；bench 章节、examples、测试数已更新。
+- [x] **P2-5 死代码**。删除 `performance.zig`、`twiddle.zig`、`types.zig` 及 `normalize`/`calcMagnitude`/`checkFftInput`；`TwiddleFactorTable` 导出随之移除。
 - [x] **P2-6 基准记录**。已用新 bench 重新生成 `BenchLog.txt`（32 个基准，f32/f64，64–16384）。
 
 ### P3 — 之后

@@ -13,22 +13,12 @@ Zig FFT（快速傅里叶变换）实现，编译期泛型 `f32`/`f64`，支持�
 
 ### 安装
 
-将以下内容添加到 `build.zig.zon`：
-
-```zig
-.{
-    .name = "my_project",
-    .version = "0.1.0",
-    .dependencies = .{
-        .fft = .{
-            .url = "https://github.com/yourusername/fft-zig/archive/refs/tags/v2.0.0.tar.gz",
-            .hash = "...",
-        },
-    },
-}
+```bash
+zig fetch --save https://github.com/zhaozg/fft-zig/archive/refs/heads/main.tar.gz
 ```
 
-然后在 `build.zig` 中添加：
+`zig fetch` 会把 `fft` 依赖的 URL 和 hash 写进 `build.zig.zon`。生产环境建议把
+URL 换成固定 tag/commit。然后在 `build.zig` 中添加：
 
 ```zig
 const fft_module = b.dependency("fft", .{ .target = target, .optimize = optimize }).module("fft");
@@ -116,7 +106,7 @@ try fft.fftInPlace_f64(allocator, data);
 ## 当前状态 / Current Status
 
 - ✅ **CI 测试通过** - All tests passing on Zig 0.16 and 0.17
-- ✅ **FFT 精度正确** - FFT accuracy verified with comprehensive tests (101/101 tests passing)
+- ✅ **FFT 精度正确** - FFT accuracy verified with comprehensive tests (92/92 tests passing)
 - ✅ **支持大数据** - 大尺寸、实数/复数、任意长度路径均有测试覆盖
 - ✅ **性能优化** - ReleaseFast 下 Radix-4 比 Radix-2 快约 1.5–1.8×
 - ✅ **全面测试** - Validation, performance, and edge case tests included
@@ -217,7 +207,7 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 - ✅ 2·4^k 长度走 Radix-4/Radix-2 混合拆分
 - ✅ 实数到复数 FFT / Real-to-complex FFT
 - ✅ 逆 FFT / Inverse FFT
-- ✅ 全面测试套件 / Comprehensive test suite (101 tests)
+- ✅ 全面测试套件 / Comprehensive test suite (92 tests)
 
 ## 测试覆盖 / Test Coverage
 
@@ -246,7 +236,7 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 - Size 1 (identity transform)
 - FFT vs DFT accuracy comparison
 
-详细测试报告见 [TEST_REPORT.md](TEST_REPORT.md)
+测试覆盖如上；运行 `zig build test`（92 个用例）。
 
 ## 兼容性 / Compatibility
 
