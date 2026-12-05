@@ -34,6 +34,8 @@ pub const fftShift2d = fft_dsp.fftShift2d;
 pub const ifftShift2d = fft_dsp.ifftShift2d;
 pub const Window = fft_dsp.Window;
 pub const window = fft_dsp.window;
+pub const stft = fft_dsp.stft;
+pub const istft = fft_dsp.istft;
 
 /// 实数到复数 FFT。
 ///

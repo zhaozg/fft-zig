@@ -1,6 +1,6 @@
 .{
     .name = .fft,
-    .version = "0.3.5",
+    .version = "0.3.6",
     .fingerprint = 0xd7d4178404b7d658,
     .minimum_zig_version = "0.16.0",
 

@@ -78,6 +78,23 @@ try plan.transform(&data);
 `Plan` 覆盖 4^k 与 2·4^k 长度（transform 不再分配）；其他长度回退到无状态
 `fftInPlace`。Plan 持有 scratch，不是线程安全的。
 
+### STFT / ISTFT
+
+```zig
+var win: [256]f64 = undefined;
+fft.window(f64, .hamming, &win);
+
+const bins = 256 / 2 + 1;
+const frames = 13;
+var spec: [13 * bins]std.math.Complex(f64) = undefined;
+try fft.stft(f64, allocator, input, &win, 256, 64, &spec);
+
+var output: [1024]f64 = undefined;
+_ = try fft.istft(f64, allocator, &spec, &win, 256, 64, &output);
+```
+
+STFT 只处理完整窗口，不做补零；ISTFT 用窗平方和归一化。输入长度必须至少为一帧。
+
 ### 向后兼容用法
 
 如果你不想修改现有代码，可以使用便捷别名：
@@ -106,7 +123,7 @@ try fft.fftInPlace_f64(allocator, data);
 ## 当前状态 / Current Status
 
 - ✅ **CI 测试通过** - All tests passing on Zig 0.16 and 0.17
-- ✅ **FFT 精度正确** - FFT accuracy verified with comprehensive tests (101/101 tests passing)
+- ✅ **FFT 精度正确** - FFT accuracy verified with comprehensive tests (103/103 tests passing)
 - ✅ **支持大数据** - 大尺寸、实数/复数、任意长度路径均有测试覆盖
 - ✅ **性能优化** - ReleaseFast 下 Radix-4 比 Radix-2 快约 1.5–1.8×
 - ✅ **全面测试** - Validation, performance, and edge case tests included
@@ -204,11 +221,12 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 - ✅ 2/3/5/7 混合基 FFT（任意长度；无小因子时回退 Bluestein）
 - ✅ 可复用 `Plan`（4^k / 2·4^k 的 transform 零分配）
 - ✅ 2D FFT、`fftShift`/`ifftShift`、Hann/Hamming/Blackman 窗
+- ✅ STFT/ISTFT（WOLA 重叠相加）
 - ✅ Bluestein FFT（支持任意长度）
 - ✅ 2·4^k 长度走 Radix-4/Radix-2 混合拆分
 - ✅ 实数到复数 FFT / Real-to-complex FFT
 - ✅ 逆 FFT / Inverse FFT
-- ✅ 全面测试套件 / Comprehensive test suite (101 tests)
+- ✅ 全面测试套件 / Comprehensive test suite (103 tests)
 
 ## 测试覆盖 / Test Coverage
 
@@ -237,7 +255,7 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 - Size 1 (identity transform)
 - FFT vs DFT accuracy comparison
 
-测试覆盖如上；运行 `zig build test`（101 个用例）。
+测试覆盖如上；运行 `zig build test`（103 个用例）。
 
 ## 兼容性 / Compatibility
 

@@ -3,10 +3,12 @@
 const std = @import("std");
 const fft_utils = @import("utils.zig");
 const fft_plan = @import("plan.zig");
+const fft_r2c = @import("fft_r2c.zig");
+const fft_ifft = @import("ifft.zig");
 
 const Complex = std.math.Complex;
 
-pub const Error = error{ InvalidSize, OutOfMemory };
+pub const Error = error{ InvalidSize, BufferSizeMismatch, OutOfMemory };
 
 /// 对称窗（分母 n-1，与 NumPy/MATLAB 默认一致）。
 pub const Window = enum { rectangular, hann, hamming, blackman };
@@ -121,6 +123,92 @@ pub fn ifft2d(comptime T: type, allocator: std.mem.Allocator, data: []Complex(T)
         v.re *= scale;
         v.im = -v.im * scale;
     }
+}
+
+/// 短时傅里叶变换：只处理完整窗口，不做补零。
+///
+/// `out` 按帧优先排列，每帧 `bins = n_fft/2+1` 个复数。返回帧数。
+pub fn stft(
+    comptime T: type,
+    allocator: std.mem.Allocator,
+    input: []const T,
+    win: []const T,
+    n_fft: usize,
+    hop: usize,
+    out: []Complex(T),
+) Error!usize {
+    if (n_fft == 0 or hop == 0 or win.len != n_fft or input.len < n_fft) return error.InvalidSize;
+
+    const bins = n_fft / 2 + 1;
+    const frames = 1 + (input.len - n_fft) / hop;
+    if (out.len < frames * bins) return error.BufferSizeMismatch;
+
+    const frame = try allocator.alloc(T, n_fft);
+    defer allocator.free(frame);
+
+    for (0..frames) |f| {
+        const start = f * hop;
+        for (0..n_fft) |i| frame[i] = input[start + i] * win[i];
+        try fft_r2c.fftR2CComplex(T, allocator, frame, out[f * bins .. (f + 1) * bins], null);
+    }
+    return frames;
+}
+
+/// STFT 的逆：WOLA 重叠相加，按窗平方和归一化。返回实际样本数。
+pub fn istft(
+    comptime T: type,
+    allocator: std.mem.Allocator,
+    spec: []const Complex(T),
+    win: []const T,
+    n_fft: usize,
+    hop: usize,
+    out: []T,
+) Error!usize {
+    if (n_fft == 0 or hop == 0 or win.len != n_fft) return error.InvalidSize;
+    const bins = n_fft / 2 + 1;
+    if (spec.len == 0 or spec.len % bins != 0) return error.InvalidSize;
+
+    const frames = spec.len / bins;
+    const out_len = (frames - 1) * hop + n_fft;
+    if (out.len < out_len) return error.BufferSizeMismatch;
+
+    @memset(out[0..out_len], @as(T, 0.0));
+    const denom = try allocator.alloc(T, out_len);
+    defer allocator.free(denom);
+    @memset(denom, @as(T, 0.0));
+
+    const frame = try allocator.alloc(Complex(T), n_fft);
+    defer allocator.free(frame);
+
+    for (0..frames) |f| {
+        const src = spec[f * bins .. (f + 1) * bins];
+        frame[0] = src[0];
+        for (1..bins) |k| frame[k] = src[k];
+
+        if (n_fft % 2 == 0) {
+            frame[n_fft / 2].im = @as(T, 0.0);
+            for (1..n_fft / 2) |k| {
+                frame[n_fft - k] = Complex(T){ .re = src[k].re, .im = -src[k].im };
+            }
+        } else {
+            for (1..bins) |k| {
+                frame[n_fft - k] = Complex(T){ .re = src[k].re, .im = -src[k].im };
+            }
+        }
+
+        try fft_ifft.ifftInPlace(T, allocator, frame);
+
+        const start = f * hop;
+        for (0..n_fft) |i| {
+            out[start + i] += frame[i].re * win[i];
+            denom[start + i] += win[i] * win[i];
+        }
+    }
+
+    for (0..out_len) |i| {
+        if (denom[i] > 0) out[i] /= denom[i];
+    }
+    return out_len;
 }
 
 const expect = std.testing.expect;
@@ -260,4 +348,45 @@ test "window endpoints and symmetry" {
     var rect: [3]f32 = undefined;
     window(f32, .rectangular, &rect);
     for (rect) |v| try expect(v == 1.0);
+}
+
+fn testStftRoundTripGeneric(comptime T: type) !void {
+    const allocator = std.testing.allocator;
+    const tolerance: T = if (T == f32) @as(T, 1e-4) else @as(T, 1e-10);
+    const n_fft: usize = 256;
+    const hop: usize = 64;
+    const input_len: usize = 1024;
+
+    const input = try allocator.alloc(T, input_len);
+    defer allocator.free(input);
+    for (0..input_len) |i| {
+        const t = @as(T, @floatFromInt(i)) / @as(T, @floatFromInt(input_len));
+        input[i] = @sin(2.0 * std.math.pi * @as(T, 7.0) * t) +
+            @as(T, 0.3) * @cos(2.0 * std.math.pi * @as(T, 23.0) * t);
+    }
+
+    var win: [n_fft]T = undefined;
+    window(T, .hamming, &win);
+
+    const bins = n_fft / 2 + 1;
+    const frames = 1 + (input_len - n_fft) / hop;
+    const spec = try allocator.alloc(Complex(T), frames * bins);
+    defer allocator.free(spec);
+    const output = try allocator.alloc(T, input_len);
+    defer allocator.free(output);
+
+    try expect(try stft(T, allocator, input, &win, n_fft, hop, spec) == frames);
+    const used = try istft(T, allocator, spec, &win, n_fft, hop, output);
+    try expect(used == input_len);
+
+    for (0..input_len) |i| {
+        try expectApproxEqAbs(input[i], output[i], tolerance);
+    }
+}
+
+test "STFT/ISTFT round trip f64" {
+    try testStftRoundTripGeneric(f64);
+}
+test "STFT/ISTFT round trip f32" {
+    try testStftRoundTripGeneric(f32);
 }
