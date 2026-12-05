@@ -85,8 +85,8 @@ zig build -Dtarget=aarch64-macos
 - 没有 BenchLog 前后数据，不得声称“更快”；SIMD/线程池同理。
 - 基准必须：同机、同优化模式（ReleaseFast）、同 allocator、数据在计时区外、
   结果用 `doNotOptimizeAway`。zbench 的每个 case 用独立 context（`addParam`）。
-- 当前基线（单线程，i7-1068NG7）：FFTW 对比见 `PERFORMANCE.md`；2 的幂约慢
-  1.6–2.7×，非 2 幂约慢 3.5–3.9×（0.6.0 混合基 codelet 后）。
+- 当前基线（单线程，i7-1068NG7，FFTW 3.3.11）：对比见 `PERFORMANCE.md`；
+  2 的幂复数慢 1.7–3.2×、实数慢 2.2–6.8×，非 2 幂慢 3.0–4.6×。
 - 改内核前先想清楚是算法、twiddle、内存布局还是编译器问题；不要给 AoS 循环
   硬加 SIMD 后直接宣称提升。SoA 原型已证明数据搬运会吃掉向量收益。
 - 小尺寸优先让用户用 `Plan`：64/128/256 的 Plan 为 0.32/0.73/1.55 µs，已接近

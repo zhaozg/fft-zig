@@ -92,7 +92,7 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 
 ### 0.6.0 性能内核（优先级 P2）
 
-- [x] 混合基 codelet：comptime 因子根 + `m==1` 路径；1000/1200 从 9–10× 缩小到约 3.5–3.9×。
+- [x] 混合基 codelet：comptime 因子根 + `m==1` 路径；1000/1200 从 9–10× 缩小到约 3.0–4.6×（FFTW 3.3.11）。
 - [x] SoA + `@Vector` Radix-4：原型比 AoS 慢 0.55–0.88×，不替换。
 - [ ] 大 N 线程池：注意 allocator/Plan 线程安全，先以 `ThreadPool` 外部并行验证。
 - [ ] 包索引与发布：补发布账号/密钥后提交。
