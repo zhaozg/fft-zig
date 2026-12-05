@@ -1,4 +1,4 @@
-//! 非 2/4 幂路径：小尺寸 DFT、Bluestein，以及 Bluestein 内部使用的原地逆变换。
+//! 非 2/4 幂路径：2/3/5/7 混合基、Bluestein，以及 Bluestein 内部使用的原地逆变换。
 
 const std = @import("std");
 const math = std.math;
@@ -8,15 +8,144 @@ const fft_base = @import("base.zig");
 const Complex = std.math.Complex;
 const Error = error{ InvalidSize, OutOfMemory };
 
+const MAX_FACTOR = 7;
+
+fn smallestFactor(n: usize) usize {
+    for ([_]usize{ 2, 3, 5, 7 }) |p| {
+        if (n % p == 0) return p;
+    }
+    return 0;
+}
+
+fn naiveStridedDft(comptime T: type, data: []const Complex(T), offset: usize, stride: usize, n: usize, out: []Complex(T)) void {
+    for (0..n) |k| {
+        var re: T = 0.0;
+        var im: T = 0.0;
+        for (0..n) |i| {
+            const angle = -2.0 * math.pi * @as(f64, @floatFromInt(k)) * @as(f64, @floatFromInt(i)) / @as(f64, @floatFromInt(n));
+            const c: T = @floatCast(@cos(angle));
+            const s: T = @floatCast(@sin(angle));
+            const v = data[offset + i * stride];
+            re += v.re * c - v.im * s;
+            im += v.re * s + v.im * c;
+        }
+        out[k] = Complex(T){ .re = re, .im = im };
+    }
+}
+
+/// 混合基 DIT：把 n = r*m 拆成 r 个 m 点子变换，再做 r 点组合。
+/// 只对 2/3/5/7 因子递归；其余情况回退 Bluestein（n>32）或朴素 DFT。
+fn mixedDftRec(
+    comptime T: type,
+    allocator: std.mem.Allocator,
+    data: []const Complex(T),
+    offset: usize,
+    stride: usize,
+    n: usize,
+    out: []Complex(T),
+) Error!void {
+    if (n == 1) {
+        out[0] = data[offset];
+        return;
+    }
+
+    const r = smallestFactor(n);
+    if (r == 0) {
+        if (n <= 32) {
+            naiveStridedDft(T, data, offset, stride, n, out);
+            return;
+        }
+        // 余下部分没有 2/3/5/7 因子：复制成连续缓冲区，走 Bluestein。
+        const temp = try allocator.alloc(Complex(T), n);
+        defer allocator.free(temp);
+        for (0..n) |i| temp[i] = data[offset + i * stride];
+        try fftBluestein(T, allocator, temp);
+        @memcpy(out[0..n], temp);
+        return;
+    }
+
+    const m = n / r;
+    for (0..r) |j| {
+        try mixedDftRec(T, allocator, data, offset + j * stride, stride * r, m, out[j * m .. (j + 1) * m]);
+    }
+
+    var roots: [MAX_FACTOR][MAX_FACTOR]Complex(T) = undefined;
+    for (0..r) |q| {
+        for (0..r) |j| {
+            const angle = -2.0 * math.pi * @as(f64, @floatFromInt(q * j)) / @as(f64, @floatFromInt(r));
+            roots[q][j] = Complex(T){
+                .re = @floatCast(@cos(angle)),
+                .im = @floatCast(@sin(angle)),
+            };
+        }
+    }
+
+    // W_n^{j*k1} 用 f64 递推，每 512 步精确重置。
+    const step_angle: f64 = -2.0 * math.pi / @as(f64, @floatFromInt(n));
+    const step_re = @cos(step_angle);
+    const step_im = @sin(step_angle);
+    var base_re: f64 = 1.0;
+    var base_im: f64 = 0.0;
+
+    var z: [MAX_FACTOR]Complex(T) = undefined;
+    for (0..m) |k1| {
+        if (k1 != 0 and k1 % 512 == 0) {
+            const angle: f64 = -2.0 * math.pi * @as(f64, @floatFromInt(k1)) / @as(f64, @floatFromInt(n));
+            base_re = @cos(angle);
+            base_im = @sin(angle);
+        }
+
+        var w_re: f64 = 1.0;
+        var w_im: f64 = 0.0;
+        for (0..r) |j| {
+            const y = out[j * m + k1];
+            const wr: T = @floatCast(w_re);
+            const wi: T = @floatCast(w_im);
+            z[j] = Complex(T){
+                .re = y.re * wr - y.im * wi,
+                .im = y.re * wi + y.im * wr,
+            };
+            const next_re = w_re * base_re - w_im * base_im;
+            const next_im = w_re * base_im + w_im * base_re;
+            w_re = next_re;
+            w_im = next_im;
+        }
+
+        for (0..r) |q| {
+            var re: T = 0.0;
+            var im: T = 0.0;
+            for (0..r) |j| {
+                const v = z[j];
+                const w = roots[q][j];
+                re += v.re * w.re - v.im * w.im;
+                im += v.re * w.im + v.im * w.re;
+            }
+            out[k1 + m * q] = Complex(T){ .re = re, .im = im };
+        }
+
+        const next_re = base_re * step_re - base_im * step_im;
+        const next_im = base_re * step_im + base_im * step_re;
+        base_re = next_re;
+        base_im = next_im;
+    }
+}
+
 pub fn fftMixedRadix(comptime T: type, allocator: std.mem.Allocator, data: []Complex(T)) Error!void {
     const n = data.len;
     if (n <= 1) return;
     if (isPowerOfTwo(n)) {
         return fft_radix2.fftRadix2(T, data);
     }
-    // 小尺寸直接 DFT；再大一点 Bluestein 就比 O(n^2) 更划算（实测切换点约 32）。
     if (n <= 32) {
         try optimizedDFTInPlace(T, allocator, data);
+        return;
+    }
+
+    if (smallestFactor(n) != 0) {
+        const out = try allocator.alloc(Complex(T), n);
+        defer allocator.free(out);
+        try mixedDftRec(T, allocator, data, 0, 1, n, out);
+        @memcpy(data, out);
     } else {
         try fftBluestein(T, allocator, data);
     }
@@ -184,19 +313,26 @@ test "Mixed radix and DFT correctness f64" {
     try testMixedRadixGeneric(f64);
 }
 
-/// Bluestein 路径（n >= 1024）与直接 DFT 的完整频谱对比。
+/// 混合基/Bluestein 路径与直接 DFT 的完整频谱对比。
 fn testBluesteinSpectrumGeneric(comptime T: type, n: usize) !void {
     const allocator = std.testing.allocator;
     const tolerance: T = if (T == f32) @as(T, 1e-3) else @as(T, 1e-9);
 
     const fft_data = try allocator.alloc(Complex(T), n);
     defer allocator.free(fft_data);
+    const twiddle = try allocator.alloc(Complex(T), n);
+    defer allocator.free(twiddle);
     var prng = std.Random.DefaultPrng.init(2026);
     const random = prng.random();
     for (0..n) |i| {
         fft_data[i] = Complex(T){
             .re = @floatCast(random.float(f64) * 2.0 - 1.0),
             .im = @floatCast(random.float(f64) * 2.0 - 1.0),
+        };
+        const angle = -2.0 * math.pi * @as(f64, @floatFromInt(i)) / @as(f64, @floatFromInt(n));
+        twiddle[i] = Complex(T){
+            .re = @floatCast(@cos(angle)),
+            .im = @floatCast(@sin(angle)),
         };
     }
     const reference = try allocator.dupe(Complex(T), fft_data);
@@ -207,25 +343,27 @@ fn testBluesteinSpectrumGeneric(comptime T: type, n: usize) !void {
         var re: f64 = 0.0;
         var im: f64 = 0.0;
         for (0..n) |j| {
-            const angle = -2.0 * math.pi * @as(f64, @floatFromInt(k)) * @as(f64, @floatFromInt(j)) / @as(f64, @floatFromInt(n));
-            const c = @cos(angle);
-            const s = @sin(angle);
-            re += @as(f64, reference[j].re) * c - @as(f64, reference[j].im) * s;
-            im += @as(f64, reference[j].re) * s + @as(f64, reference[j].im) * c;
+            const w = twiddle[(k * j) % n];
+            re += @as(f64, reference[j].re) * @as(f64, w.re) - @as(f64, reference[j].im) * @as(f64, w.im);
+            im += @as(f64, reference[j].re) * @as(f64, w.im) + @as(f64, reference[j].im) * @as(f64, w.re);
         }
-        try expectApproxEqAbs(re, @as(f64, fft_data[k].re), @as(f64, tolerance) * @as(f64, @floatFromInt(n)));
-        try expectApproxEqAbs(im, @as(f64, fft_data[k].im), @as(f64, tolerance) * @as(f64, @floatFromInt(n)));
+        const scale = @as(f64, tolerance) * @as(f64, @floatFromInt(n));
+        try expectApproxEqAbs(re, @as(f64, fft_data[k].re), scale);
+        try expectApproxEqAbs(im, @as(f64, fft_data[k].im), scale);
     }
 }
 
-test "Bluestein full spectrum f32" {
+test "Mixed/Bluestein full spectrum f32" {
     try testBluesteinSpectrumGeneric(f32, 100);
+    try testBluesteinSpectrumGeneric(f32, 1000);
     try testBluesteinSpectrumGeneric(f32, 1200);
 }
-test "Bluestein full spectrum f64" {
+test "Mixed/Bluestein full spectrum f64" {
     try testBluesteinSpectrumGeneric(f64, 33);
     try testBluesteinSpectrumGeneric(f64, 100);
+    try testBluesteinSpectrumGeneric(f64, 1000);
     try testBluesteinSpectrumGeneric(f64, 1200);
+    try testBluesteinSpectrumGeneric(f64, 4410);
 }
 
 /// 大素数长度上，f32 Bluestein 的相位精度回归。

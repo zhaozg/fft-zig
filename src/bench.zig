@@ -13,8 +13,8 @@ const std = @import("std");
 const fft = @import("fft.zig");
 const zbench = @import("zbench");
 
-const fft_version = "0.3.1";
-const default_sizes = [_]usize{ 64, 256, 512, 1024, 2048, 4096, 8192, 16384 };
+const fft_version = "0.3.2";
+const default_sizes = [_]usize{ 64, 256, 512, 1000, 1024, 1200, 2048, 4096, 8192, 16384 };
 
 const BenchConfig = struct {
     /// 指定时只测这个尺寸；否则跑 default_sizes。
@@ -139,7 +139,7 @@ fn printHelp(io: std.Io) void {
         \\用法: zig build bench -Doptimize=ReleaseFast -- [选项]
         \\
         \\选项:
-        \\  --size=N        只测这个尺寸（默认: 64,256,1024,4096,16384）
+        \\  --size=N        只测这个尺寸（默认: 64,256,512,1000,1024,1200,2048,4096,8192,16384）
         \\  --type=T        f32、f64 或 all（默认: all）
         \\  --no-inplace    跳过 in-place FFT
         \\  --no-outofplace 跳过 out-of-place FFT

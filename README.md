@@ -129,7 +129,7 @@ zig fmt build.zig src/
 ### 基本用法
 
 ```bash
-# 全部默认尺寸（64,256,512,1024,2048,4096,8192,16384），f32+f64
+# 全部默认尺寸（64,256,512,1000,1024,1200,2048,4096,8192,16384），f32+f64
 zig build bench -Doptimize=ReleaseFast
 
 # 只测一个尺寸/类型
@@ -147,7 +147,7 @@ zig-out/bin/bench --size=1024 --type=f64 --with-dft
 
 | 选项 | 说明 | 默认值 |
 |------|------|--------|
-| `-Dbench-size=N` | 只测这个 FFT 大小 | 八个默认尺寸 |
+| `-Dbench-size=N` | 只测这个 FFT 大小 | 十个默认尺寸 |
 | `-Dbench-type=T` | `f32`、`f64` 或 `all` | `all` |
 | `-Dbench-dft=true` | 加入 DFT 参考 | 关闭 |
 | `-Doptimize=ReleaseFast` | 优化模式 | `Debug` |
@@ -159,7 +159,7 @@ zig-out/bin/bench --size=1024 --type=f64 --with-dft
 
 | 选项 | 说明 | 默认值 |
 |------|------|--------|
-| `--size=N` | 只测这个 FFT 大小 | 八个默认尺寸 |
+| `--size=N` | 只测这个 FFT 大小 | 十个默认尺寸 |
 | `--type=T` | `f32`、`f64` 或 `all` | `all` |
 | `--no-inplace` | 跳过 in-place FFT | 启用 |
 | `--no-outofplace` | 跳过 out-of-place FFT | 启用 |
@@ -195,6 +195,7 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 
 - ✅ Radix-2 FFT
 - ✅ Radix-4 FFT（ReleaseFast 下比 Radix-2 快约 1.5–1.8×）
+- ✅ 2/3/5/7 混合基 FFT（任意长度；无小因子时回退 Bluestein）
 - ✅ Bluestein FFT（支持任意长度）
 - ✅ 2·4^k 长度走 Radix-4/Radix-2 混合拆分
 - ✅ 实数到复数 FFT / Real-to-complex FFT

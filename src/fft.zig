@@ -4,7 +4,7 @@
 //! - f32/f64 via `comptime T`
 //! - Radix-2 and radix-4 complex transforms with per-stage twiddle tables
 //! - Real-input transforms using an N/2-point complex FFT
-//! - Arbitrary lengths via Bluestein (small sizes fall back to a direct DFT)
+//! - Arbitrary lengths via 2/3/5/7 mixed radix, with Bluestein fallback
 //! - In-place complex transform and matching inverse
 
 const std = @import("std");
