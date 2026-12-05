@@ -70,4 +70,5 @@ test {
     _ = @import("fft/validation.zig");
     _ = @import("fft/performance.zig");
     _ = @import("fft/edge_cases.zig");
+    _ = @import("main.zig");
 }

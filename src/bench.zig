@@ -13,7 +13,7 @@ const fft = @import("fft.zig");
 const zbench = @import("zbench");
 
 // FFT 库版本（从 build.zig.zon 同步）
-const fft_version = "0.1.1";
+const fft_version = "0.2.0";
 
 /// 基准测试配置
 pub const BenchConfig = struct {

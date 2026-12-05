@@ -93,9 +93,9 @@ try fft.fftInPlace_f64(allocator, data);
 - [examples/f64_example.zig](examples/f64_example.zig) - f64 FFT 示例
 - [examples/comparison.zig](examples/comparison.zig) - f32 vs f64 性能对比
 
-## 迁移指南
+## 迁移指南与路线图
 
-从旧版（v1.x，硬编码 f64）迁移到新版（v2.x，泛型），请参阅 [MIGRATION.md](MIGRATION.md)。
+从旧版（v1.x，硬编码 f64）迁移到新版（v2.x，泛型）的步骤、已知缺陷与后续计划，见 [ROADMAP.md](ROADMAP.md)。
 
 ## 当前状态 / Current Status
 

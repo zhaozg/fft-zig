@@ -6,11 +6,11 @@ const fft_types = @import("types.zig");
 
 const fftInPlace = @import("fft_inplace.zig").fftInPlace;
 
-pub fn fftR2C(comptime T: type, allocator: std.mem.Allocator, input: []const T, output: []T, magnitude: []T) !void {
+pub fn fftR2C(comptime T: type, allocator: std.mem.Allocator, input: []const T, output: []T, magnitude: []T) error{ InvalidSize, BufferSizeMismatch, OutOfMemory }!void {
     const n = input.len;
     const out_len = n / 2 + 1;
-    if (output.len < 2 * out_len) return error.BufferTooSmall;
-    if (magnitude.len < out_len) return error.BufferTooSmall;
+    if (output.len < 2 * out_len) return error.BufferSizeMismatch;
+    if (magnitude.len < out_len) return error.BufferSizeMismatch;
     if (n <= 256) {
         try computeSmallFFT(T, input, output, magnitude);
         return;
