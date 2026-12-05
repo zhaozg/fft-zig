@@ -24,7 +24,7 @@ pub fn RealPlan(comptime T: type) type {
         plan: fft_plan.Plan(T),
         frame: []T,
         packed_buf: []Complex(T),
-        bins_buf: []Complex(T),
+        untangle_tw: []Complex(T),
 
         /// 初始化固定长度 n 的实数 FFT Plan。n>=1。
         pub fn init(allocator: std.mem.Allocator, n: usize) Error!Self {
@@ -40,11 +40,17 @@ pub fn RealPlan(comptime T: type) type {
             errdefer allocator.free(frame);
             const packed_buf = try allocator.alloc(Complex(T), m);
             errdefer allocator.free(packed_buf);
-            const bins_buf: []Complex(T) = if (even)
-                try allocator.alloc(Complex(T), bins)
+            const untangle_tw: []Complex(T) = if (even)
+                try allocator.alloc(Complex(T), m)
             else
                 &.{};
-            errdefer if (bins_buf.len > 0) allocator.free(bins_buf);
+            errdefer if (untangle_tw.len > 0) allocator.free(untangle_tw);
+            if (even) {
+                for (0..m) |k| {
+                    const angle = -2.0 * std.math.pi * @as(f64, @floatFromInt(k)) / @as(f64, @floatFromInt(n));
+                    untangle_tw[k] = .{ .re = @floatCast(@cos(angle)), .im = @floatCast(@sin(angle)) };
+                }
+            }
 
             return .{
                 .allocator = allocator,
@@ -54,7 +60,7 @@ pub fn RealPlan(comptime T: type) type {
                 .plan = plan,
                 .frame = frame,
                 .packed_buf = packed_buf,
-                .bins_buf = bins_buf,
+                .untangle_tw = untangle_tw,
             };
         }
 
@@ -62,7 +68,7 @@ pub fn RealPlan(comptime T: type) type {
             self.plan.deinit();
             self.allocator.free(self.frame);
             self.allocator.free(self.packed_buf);
-            if (self.bins_buf.len > 0) self.allocator.free(self.bins_buf);
+            if (self.untangle_tw.len > 0) self.allocator.free(self.untangle_tw);
             self.* = undefined;
         }
 
@@ -98,8 +104,11 @@ pub fn RealPlan(comptime T: type) type {
                     };
                 }
                 try self.plan.transform(self.packed_buf);
-                fft_r2c.untangleEven(T, self.packed_buf, self.bins_buf);
-                for (0..self.bins) |k| store(out, k, self.bins_buf[k], mode);
+                if (mode == .power) {
+                    fft_r2c.untangleEvenSpectrumTw(T, true, self.packed_buf, self.untangle_tw, out);
+                } else {
+                    fft_r2c.untangleEvenSpectrumTw(T, false, self.packed_buf, self.untangle_tw, out);
+                }
             } else {
                 for (0..self.n) |k| {
                     self.packed_buf[k] = Complex(T){ .re = self.frame[k], .im = @as(T, 0.0) };

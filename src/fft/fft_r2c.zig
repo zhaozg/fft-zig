@@ -123,6 +123,36 @@ pub fn untangleEven(comptime T: type, z: []const Complex(T), output: []Complex(T
     }
 }
 
+fn storeSpectrum(comptime T: type, comptime power: bool, out: []T, k: usize, re: T, im: T) void {
+    const p = re * re + im * im;
+    out[k] = if (power) p else @sqrt(p);
+}
+
+/// 解缠并直接写幅度/功率谱，使用预先算好的 W_N^k 表。
+pub fn untangleEvenSpectrumTw(comptime T: type, comptime power: bool, z: []const Complex(T), tw: []const Complex(T), out: []T) void {
+    const m = z.len;
+    std.debug.assert(out.len >= m + 1);
+    std.debug.assert(tw.len >= m);
+
+    storeSpectrum(T, power, out, 0, z[0].re + z[0].im, 0);
+    storeSpectrum(T, power, out, m, z[0].re - z[0].im, 0);
+
+    for (1..m) |k| {
+        const a = z[k];
+        const b = z[m - k];
+        const e_re = (a.re + b.re) * @as(T, 0.5);
+        const e_im = (a.im - b.im) * @as(T, 0.5);
+        const d_re = (a.re - b.re) * @as(T, 0.5);
+        const d_im = (a.im + b.im) * @as(T, 0.5);
+        const o_re = d_im;
+        const o_im = -d_re;
+        const w = tw[k];
+        const wo_re = w.re * o_re - w.im * o_im;
+        const wo_im = w.re * o_im + w.im * o_re;
+        storeSpectrum(T, power, out, k, e_re + wo_re, e_im + wo_im);
+    }
+}
+
 fn realFftEven(comptime T: type, allocator: std.mem.Allocator, input: []const T, output: []Complex(T), magnitude: ?[]T) Error!void {
     const n = input.len;
     const m = n / 2;

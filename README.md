@@ -14,7 +14,7 @@ Zig FFT（快速傅里叶变换）实现，编译期泛型 `f32`/`f64`，支持�
 ### 安装
 
 ```bash
-zig fetch --save https://github.com/zhaozg/fft-zig/archive/refs/tags/0.6.2.tar.gz
+zig fetch --save https://github.com/zhaozg/fft-zig/archive/refs/tags/0.7.0.tar.gz
 ```
 
 `zig fetch` 会把 `fft` 依赖的 URL 和 hash 写进 `build.zig.zon`。生产环境建议把
@@ -90,7 +90,7 @@ var plan = try fft.Plan(f32).init(allocator, 1024);
 defer plan.deinit();
 ```
 
-### 实数 FFT Plan（0.7.0 开发中）
+### 实数 FFT Plan
 
 逐帧音频处理用 `RealPlan`，复用打包缓冲和帧缓冲；400/512 等支持长度每帧零分配：
 
@@ -103,6 +103,29 @@ try rp.powerSpectrum(frame, &spectrum, .magnitude);
 ```
 
 `RealPlan` 同样不可重入；每个线程/流独立创建。
+
+### 多线程与并行
+
+- **没有内置线程池**：单次大 N 不会自动多线程。此前 4-worker 原型在 262144/1048576 点只有 1.17/1.12×，未接入。
+- **无状态 API 可并发**：`fft`、`fftInPlace`、`fftR2C`、2D、STFT 等每次调用只使用调用方缓冲和传入 allocator；不同线程使用不同输入/输出、共享线程安全 allocator 时是安全的。
+- **Plan / RealPlan 不可共享**：它们持有 scratch；每个线程或每个音频流独立 `init`。不要把同一个 Plan 传给多个 worker。
+- 共享 allocator 推荐 `std.heap.smp_allocator`；测试用 allocator（如 `std.testing.allocator`）不适合跨线程并发。
+- 批量 pow4 的 SIMD 是单线程内的 4-lane，不会自动占用多核。
+
+示例：每个音频流一个 `RealPlan`：
+
+```zig
+fn worker(allocator: std.mem.Allocator, frames: []const []const f32) !void {
+    var plan = try fft.RealPlan(f32).init(allocator, 512);
+    defer plan.deinit();
+
+    var spectrum: [257]f32 = undefined;
+    for (frames) |frame| {
+        try plan.powerSpectrum(frame, &spectrum, .magnitude);
+        // ... 使用 spectrum；每个 worker 有自己的输出缓冲 ...
+    }
+}
+```
 
 ### 2D / 实数 2D
 
@@ -264,7 +287,7 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 - ✅ Radix-4 FFT（ReleaseFast 下比 Radix-2 快约 1.5–1.8×）
 - ✅ 2/3/5/7 混合基 FFT（任意长度；无小因子时回退 Bluestein）
 - ✅ 可复用 `Plan`（4^k / 2·4^k / Bluestein 的 transform 零分配）
-- 🚧 可复用实数 `RealPlan`（幅度/功率谱、帧缓冲复用，400/512 零分配，0.7.0 开发中）
+- ✅ 可复用实数 `RealPlan`（幅度/功率谱、帧缓冲复用，400/512 零分配、无 vDSP 依赖）
 - ✅ 混合基 comptime 因子根 / `m==1` codelet
 - ✅ 2D FFT / 实数 2D FFT、`fftShift`/`ifftShift`、Hann/Hamming/Blackman/Blackman-Harris/Kaiser 窗
 - ✅ STFT/ISTFT（WOLA 重叠相加，可选 centering）
