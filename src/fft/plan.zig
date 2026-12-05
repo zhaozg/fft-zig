@@ -118,7 +118,8 @@ pub fn Plan(comptime T: type) type {
             self.* = undefined;
         }
 
-        /// 原地变换；data.len 必须等于 init 时的 n。Plan 持有 scratch，不可重入。
+        /// 原地变换；data.len 必须等于 init 时的 n。Plan 持有 scratch，不可重入；
+        /// 同一个 Plan 不能跨线程共享，每个线程应独立 init。
         pub fn transform(self: *Self, data: []Complex(T)) Error!void {
             if (data.len != self.n) return error.InvalidSize;
 

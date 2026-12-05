@@ -14,6 +14,7 @@ const fft_inplace = @import("fft/fft_inplace.zig");
 const fft_ifft = @import("fft/ifft.zig");
 const fft_plan = @import("fft/plan.zig");
 const fft_dsp = @import("fft/dsp.zig");
+const fft_real_plan = @import("fft/real_plan.zig");
 
 /// 本模块统一的错误集合。
 pub const Error = error{ InvalidSize, BufferSizeMismatch, OutOfMemory };
@@ -24,6 +25,8 @@ pub const Complex = std.math.Complex(f64);
 pub const fftInPlace = fft_inplace.fftInPlace;
 pub const ifftInPlace = fft_ifft.ifftInPlace;
 pub const Plan = fft_plan.Plan;
+pub const RealPlan = fft_real_plan.RealPlan;
+pub const SpectrumMode = fft_real_plan.SpectrumMode;
 
 // 2D、频谱搬移与窗函数
 pub const fft2d = fft_dsp.fft2d;

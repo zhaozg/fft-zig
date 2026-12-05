@@ -67,22 +67,16 @@ fn fullComplexFft(comptime T: type, allocator: std.mem.Allocator, input: []const
     for (0..out_len) |k| storeBin(T, output, magnitude, k, buffer[k]);
 }
 
-fn realFftEven(comptime T: type, allocator: std.mem.Allocator, input: []const T, output: []Complex(T), magnitude: ?[]T) Error!void {
-    const n = input.len;
-    const m = n / 2;
-    const z = try allocator.alloc(Complex(T), m);
-    defer allocator.free(z);
+/// 把 N/2 点打包 FFT 的 z 解缠成实数输入的 N/2+1 个谱线。
+pub fn untangleEven(comptime T: type, z: []const Complex(T), output: []Complex(T)) void {
+    const m = z.len;
+    const n = 2 * m;
+    std.debug.assert(output.len >= m + 1);
 
-    for (0..m) |k| {
-        z[k] = Complex(T){ .re = input[2 * k], .im = input[2 * k + 1] };
-    }
-    try fftInPlace(T, allocator, z);
-
-    // k = 0：E[0] = Re(Z[0])，O[0] = Im(Z[0])，W^0 = 1。
     const x0 = Complex(T){ .re = z[0].re + z[0].im, .im = @as(T, 0.0) };
     const xm = Complex(T){ .re = z[0].re - z[0].im, .im = @as(T, 0.0) };
-    storeBin(T, output, magnitude, 0, x0);
-    storeBin(T, output, magnitude, m, xm);
+    output[0] = x0;
+    output[m] = xm;
 
     // W_N^k 用 f64 递推，每 512 步用一次精确三角函数重置，避免累积漂移。
     const step_angle: f64 = -2.0 * math.pi / @as(f64, @floatFromInt(n));
@@ -122,10 +116,29 @@ fn realFftEven(comptime T: type, allocator: std.mem.Allocator, input: []const T,
         const wo_re = wr * o_re - wi * o_im;
         const wo_im = wr * o_im + wi * o_re;
 
-        storeBin(T, output, magnitude, k, Complex(T){
+        output[k] = Complex(T){
             .re = e_re + wo_re,
             .im = e_im + wo_im,
-        });
+        };
+    }
+}
+
+fn realFftEven(comptime T: type, allocator: std.mem.Allocator, input: []const T, output: []Complex(T), magnitude: ?[]T) Error!void {
+    const n = input.len;
+    const m = n / 2;
+    const z = try allocator.alloc(Complex(T), m);
+    defer allocator.free(z);
+
+    for (0..m) |k| {
+        z[k] = Complex(T){ .re = input[2 * k], .im = input[2 * k + 1] };
+    }
+    try fftInPlace(T, allocator, z);
+    untangleEven(T, z, output);
+
+    if (magnitude) |mag| {
+        for (0..m + 1) |k| {
+            mag[k] = @sqrt(output[k].re * output[k].re + output[k].im * output[k].im);
+        }
     }
 }
 

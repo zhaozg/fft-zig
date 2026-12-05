@@ -51,6 +51,7 @@ test {
     _ = @import("fft/fft_radix2.zig");
     _ = @import("fft/fft_parallel.zig");
     _ = @import("fft/fft_radix4.zig");
+    _ = @import("fft/real_plan.zig");
     _ = @import("fft/batch_simd.zig");
     _ = @import("fft/fft_radix2split.zig");
     _ = @import("fft/plan.zig");

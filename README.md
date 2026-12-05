@@ -78,7 +78,31 @@ try plan.transform(&data);
 ```
 
 `Plan` 覆盖 4^k、2·4^k、Bluestein 和混合基；前两者与 Bluestein 的 transform
-不再分配。混合基只缓存 scratch。Plan 持有 scratch，不是线程安全的。
+不再分配。混合基只缓存 scratch。
+
+`Plan` 持有内部 scratch，**不可重入、不能跨线程共享**。多线程分析多个音频流时，
+每个 worker 自己 `init` 一个 Plan；`std.heap.smp_allocator` 这类线程安全 allocator
+可以共享：
+
+```zig
+// 每个线程/音频流独立创建
+var plan = try fft.Plan(f32).init(allocator, 1024);
+defer plan.deinit();
+```
+
+### 实数 FFT Plan（0.7.0 开发中）
+
+逐帧音频处理用 `RealPlan`，复用打包缓冲和帧缓冲，每帧零分配：
+
+```zig
+var rp = try fft.RealPlan(f32).init(allocator, 512);
+defer rp.deinit();
+
+var spectrum: [257]f32 = undefined;
+try rp.powerSpectrum(frame, &spectrum, .magnitude);
+```
+
+`RealPlan` 同样不可重入；每个线程/流独立创建。
 
 ### 2D / 实数 2D
 
@@ -143,7 +167,7 @@ try fft.fftInPlace(f32, allocator, data);
 ## 当前状态 / Current Status
 
 - ✅ **CI 测试通过** - All tests passing on Zig 0.16 and 0.17
-- ✅ **FFT 精度正确** - FFT accuracy verified with comprehensive tests (128/128 tests passing)
+- ✅ **FFT 精度正确** - FFT accuracy verified with comprehensive tests (130/130 tests passing)
 - ✅ **支持大数据** - 大尺寸、实数/复数、任意长度路径均有测试覆盖
 - ✅ **性能优化** - ReleaseFast 下 Radix-4 比 Radix-2 快约 1.5–1.8×
 - ✅ **全面测试** - Validation, performance, and edge case tests included
@@ -240,6 +264,7 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 - ✅ Radix-4 FFT（ReleaseFast 下比 Radix-2 快约 1.5–1.8×）
 - ✅ 2/3/5/7 混合基 FFT（任意长度；无小因子时回退 Bluestein）
 - ✅ 可复用 `Plan`（4^k / 2·4^k / Bluestein 的 transform 零分配）
+- 🚧 可复用实数 `RealPlan`（幅度/功率谱、帧缓冲复用，0.7.0 开发中）
 - ✅ 混合基 comptime 因子根 / `m==1` codelet
 - ✅ 2D FFT / 实数 2D FFT、`fftShift`/`ifftShift`、Hann/Hamming/Blackman/Blackman-Harris/Kaiser 窗
 - ✅ STFT/ISTFT（WOLA 重叠相加，可选 centering）
@@ -248,7 +273,7 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 - ✅ 2·4^k 长度走 Radix-4/Radix-2 混合拆分
 - ✅ 实数到复数 FFT / Real-to-complex FFT
 - ✅ 逆 FFT / Inverse FFT
-- ✅ 全面测试套件 / Comprehensive test suite (128 tests)
+- ✅ 全面测试套件 / Comprehensive test suite (130 tests)
 
 ## 测试覆盖 / Test Coverage
 
@@ -277,7 +302,7 @@ zig build bench -Doptimize=ReleaseFast > BenchLog.txt
 - Size 1 (identity transform)
 - FFT vs DFT accuracy comparison
 
-测试覆盖如上；运行 `zig build test`（128 个用例）。
+测试覆盖如上；运行 `zig build test`（130 个用例）。
 
 ## 兼容性 / Compatibility
 

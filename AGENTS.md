@@ -16,6 +16,7 @@ fft-zig 是一个纯 Zig 的 FFT 库，当前版本 **0.6.2**。编译期泛型 
 - `Plan`：4^k、2·4^k、Bluestein、混合基的重复变换。
 - 2D：`fft2d` / `ifft2d`（复数）、`rfft2d` / `irfft2d`（实数紧凑谱）。
 - 批量：`fftBatch` / `ifftBatch`、`fftBatchReal` / `ifftBatchReal`；pow4 批量有 4-lane SIMD 路径。
+- 实数流：`RealPlan`（每帧零分配，magnitude/power）。
 - 信号：`stft` / `istft`（可选 centering）、`fftShift`、Blackman-Harris/Kaiser 窗。
 - 基准：zbench；FFTW 对比见 [PERFORMANCE.md](PERFORMANCE.md)。
 
@@ -64,6 +65,7 @@ zig build -Dtarget=aarch64-macos
 | `src/fft/fft_mixed.zig` | 2/3/5/7 递归混合基 |
 | `src/fft/bluestein.zig` | Bluestein 与可复用 Plan |
 | `src/fft/plan.zig` | 对外 `Plan` 分派与 scratch |
+| `src/fft/real_plan.zig` | 可复用实数 FFT Plan（幅度/功率谱） |
 | `src/fft/dsp.zig` | 2D、STFT、窗、shift、batch |
 | `src/fft/batch_simd.zig` | 批量 pow4 的 4-lane SIMD 内核 |
 | `src/main.zig` | GMT0005 CLI |
@@ -75,8 +77,8 @@ zig build -Dtarget=aarch64-macos
 - `fft()` 要求 `input.len == output.len`，写满双边谱；不支持自动补零。
 - `fftR2C` 的 `output` 是交织 re/im，至少 `2*(n/2+1)` 个 T；`magnitude` 至少
   `n/2+1`。
-- `Plan` 持有 scratch，不可重入、非线程安全；`transform` 的 data 长度必须等于
-  init 时的 n。
+- `Plan`/`RealPlan` 持有 scratch，不可重入、非线程安全；`transform` 的 data 长度
+  必须等于 init 时的 n。多线程必须每线程独立初始化。
 - 库代码不依赖 `std.Io`/`std.process.Init`；这些只出现在 CLI、bench、测试。
 - 分配器必须由调用方传入；内部不要偷偷用 `page_allocator`（CLI/bench 除外）。
 - 错误集显式；不要用 `anyerror` 掩盖新错误。

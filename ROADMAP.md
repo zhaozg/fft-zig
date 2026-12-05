@@ -5,7 +5,7 @@ fft-zig 0.6.2 已发布。本文只保留当前状态、已知限制和后续任
 
 ## 当前状态
 
-- 版本 `0.6.2`，tag 已推送；Zig 0.16.0 / 0.17.1，128 个正确性测试。
+- 版本 `0.6.2`，tag 已推送；Zig 0.16.0 / 0.17.1，130 个正确性测试。
 - 1D：实数 `fft`、复数 `fftInPlace`、`fftR2C`、`ifftInPlace`、参考 `dft`。
 - 任意长度：2/3/5/7 混合基；没有小因子时回退 Bluestein。
 - `Plan`：覆盖 4^k、2·4^k、Bluestein 和混合基；前两者的 transform 零分配。
@@ -115,13 +115,14 @@ ReleaseFast f64 参考值（单机 zbench，完整表见 BenchLog）：
 
 正确性：相对峰值误差约 1e-7（512）、3e-8（400），但非 bit-exact。
 
-- [ ] **`RealPlan(T)`**：缓存 N/2 打包复数 Plan、帧缓冲与输出；`powerSpectrum(frame, out, mode)` 支持 magnitude/power、输入 ≤ n 时零填充、每帧零分配。
-- [ ] **频谱模式**：`SpectrumMode`（magnitude/power）避免无用的 sqrt；标准 DFT 缩放与 zllama 对齐。
+- [x] **`RealPlan(T)`**：缓存 N/2 打包复数 Plan、帧缓冲与谱缓冲；`powerSpectrum(frame, out, mode)` 支持 magnitude/power、输入 ≤ n 时零填充、每帧零分配。
+- [x] **频谱模式**：`SpectrumMode`（magnitude/power）避免无用的 sqrt；标准 DFT 缩放与 zllama 对齐。
 - [ ] **接入顺序**：先替换 qwen3a 的 400 点 DFT 后备；512 点继续用 vDSP，除非完成单帧实数 SIMD。
 - [ ] **一致性测试**：对 400/512 帧与 zllama vDSP/DFT 比幅度、功率和最终 log-mel；明确容差，不承诺 bit-exact。
 - [ ] **禁止替换**：`fbank_kaldi` 的逐序 512 点 FFT 保持现状，避免破坏 FunASR 对齐。
-- [ ] **性能目标**：400 点保持 <6 µs/帧；512 点的 RealPlan 目标 <3.5 µs/帧（仍慢于 vDSP，仅用于跨平台/去 Accelerate 场景）。
-- [ ] **线程语义**：RealPlan 不可重入；zllama 若并行帧处理，使用 per-thread plan。
+- [x] **性能目标**：RealPlan 400 点 5.01 µs、512 点 2.81 µs（目标 <6/<3.5）；512 仍慢于 vDSP 0.585 µs。
+- [x] **线程语义**：Plan/RealPlan 不可重入；zllama 并行帧处理必须 per-thread plan；README 已给出模式。
+- [ ] **0.7.0 发布**：待 zllama 400 点接入与 log-mel 容差验证后再打 tag。
 
 验收：400 点 Mel 端到端误差可接受；512 点不回归 vDSP 路径；新增 f32/f64 与零分配测试。
 

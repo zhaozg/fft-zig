@@ -2,6 +2,13 @@
 
 本文件记录 fft-zig 的发布版本。0.x 阶段允许破坏性变更。
 
+## Unreleased (0.7.0)
+
+- 新增 `RealPlan(T)`：复用 N/2 打包 Plan、帧缓冲和谱缓冲，`powerSpectrum`
+  支持 magnitude/power，输入可短于 n 时补零；400/512 点每帧零分配。
+- 明确 `Plan`/`RealPlan` 线程语义：不可重入，每个线程独立实例。
+- 130 个测试；0.7.0 尚未打 tag。
+
 ## 0.6.2
 
 - 包对外入口改为 `b.addModule("fft", ...)`；下游可直接
